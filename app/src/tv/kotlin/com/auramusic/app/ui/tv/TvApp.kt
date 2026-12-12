@@ -1769,6 +1769,7 @@ fun TvSearchScreen(
     val fieldFocus = focusRequester ?: remember { FocusRequester() }
     val firstResultFocus = remember { FocusRequester() }
     var submitted by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf(false) }
     val keyboard = LocalSoftwareKeyboardController.current
     val imeInsets = WindowInsets.ime
     val density = LocalDensity.current
@@ -1833,6 +1834,8 @@ fun TvSearchScreen(
                         if (!(pasted && openPlaylistLink(newText))) tvSearchViewModel.updateQuery(newText)
                     },
                     label = stringResource(R.string.search),
+                    editing = editing,
+                    onEdit = { editing = it },
                     keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
                         imeAction = androidx.compose.ui.text.input.ImeAction.Search,
                         showKeyboardOnFocus = false,
@@ -2000,7 +2003,7 @@ fun TvSearchScreen(
                         )
                         TvPrimaryButton(stringResource(R.string.search)) {
                             fieldFocus.requestFocus()
-                            keyboard?.show()
+                            editing = true
                         }
                     }
                 }

@@ -324,27 +324,38 @@ internal fun TvTextField(
     onValueChange: (String) -> Unit,
     keyboardOptions: KeyboardOptions,
     keyboardActions: KeyboardActions,
+    editing: Boolean,
+    onEdit: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val focusManager = LocalFocusManager.current
     val keyboardVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+    LaunchedEffect(editing) {
+        if (editing) {
+            androidx.compose.runtime.withFrameNanos { }
+            keyboard?.show()
+        }
+    }
     OutlinedTextField(
         value = value,
         onValueChange = onValueChange,
         label = { Text(label) },
         singleLine = true,
+        readOnly = !editing,
         keyboardOptions = keyboardOptions,
         keyboardActions = keyboardActions,
         colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = MaterialTheme.colorScheme.onSurface),
-        modifier = modifier.onPreviewKeyEvent { event ->
+        modifier = modifier.onFocusChanged { if (!it.isFocused && editing) onEdit(false) }.onPreviewKeyEvent { event ->
             // A single-line editor consumes Down as cursor movement. With the IME
             // closed the remote needs that key to reach the controls below it.
             if (keyboardVisible || event.type != KeyEventType.KeyDown) false
             else when (event.key) {
                 Key.DirectionDown -> focusManager.moveFocus(FocusDirection.Down)
                 Key.DirectionCenter, Key.Enter -> {
-                    if (event.nativeKeyEvent.repeatCount == 0) keyboard?.show()
+                    if (event.nativeKeyEvent.repeatCount == 0) {
+                        if (editing) keyboard?.show() else onEdit(true)
+                    }
                     true
                 }
                 else -> false
