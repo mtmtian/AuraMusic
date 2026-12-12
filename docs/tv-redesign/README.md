@@ -18,6 +18,7 @@
 | 首页、搜索、音乐库和迷你播放器 | [TvApp](../../app/src/tv/kotlin/com/auramusic/app/ui/tv/TvApp.kt)、[TvComponents](../../app/src/tv/kotlin/com/auramusic/app/ui/tv/TvComponents.kt) | 异步刷新、焦点反馈、标题截断、播放中标记 |
 | 详情、设置和返回 | [TvNavigation](../../app/src/tv/kotlin/com/auramusic/app/ui/tv/TvNavigation.kt)、[详情](../../app/src/tv/kotlin/com/auramusic/app/ui/tv/TvDetailScreens.kt)、[设置](../../app/src/tv/kotlin/com/auramusic/app/ui/tv/TvSettingsScreens.kt) | 顶层切换、弹窗、滚动位置和来源条目 |
 | 播放、歌词和队列 | [TvPlayer](../../app/src/tv/kotlin/com/auramusic/app/ui/tv/TvPlayer.kt)、[TvPlayback](../../app/src/tv/kotlin/com/auramusic/app/ui/tv/TvPlayback.kt) | 播放状态、当前曲目、进度、媒体键和返回顺序 |
+| 内容切换 | [TvPlayerPresentation](../../app/src/tv/kotlin/com/auramusic/app/ui/tv/TvPlayerPresentation.kt)、[TvPlayerMedia](../../app/src/tv/kotlin/com/auramusic/app/ui/tv/TvPlayerMedia.kt) | 按曲目隔离媒体请求，保留手动选择，确认首帧后显示视频 |
 
 ## 设计如何取舍
 

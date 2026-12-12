@@ -60,17 +60,22 @@ private val Panel = Color(0xFF14263D)
 private val Control = Color(0xFF203853)
 private val CoverFallback = Color(0xFF1B3A52)
 
-internal fun Modifier.tvTopBarGlass(): Modifier = drawWithCache {
-    val wash = Brush.verticalGradient(
-        listOf(TvFocusInk.copy(alpha = 0.88f), TvFocusInk.copy(alpha = 0.72f)),
-    )
-    val highlight = Brush.horizontalGradient(
-        listOf(Color.Transparent, TvFocusFill.copy(alpha = 0.16f), Color.Transparent),
-    )
-    val edge = 0.5.dp.toPx()
-    onDrawBehind {
-        drawRect(wash)
-        drawLine(highlight, Offset(0f, edge / 2f), Offset(size.width, edge / 2f), strokeWidth = edge)
+@Composable
+internal fun Modifier.tvTopBarGlass(): Modifier {
+    val light = MaterialTheme.colorScheme.background == TvFocusFill
+    return drawWithCache {
+        val wash = Brush.verticalGradient(
+            if (light) listOf(TvFocusInk.copy(alpha = 0.88f), TvFocusInk.copy(alpha = 0.76f))
+            else listOf(TvFocusInk.copy(alpha = 0.34f), TvFocusInk.copy(alpha = 0.08f)),
+        )
+        val highlight = Brush.linearGradient(
+            listOf(TvFocusFill.copy(alpha = 0.07f), Color.Transparent),
+            end = Offset(size.width * 0.42f, size.height),
+        )
+        onDrawBehind {
+            drawRect(wash)
+            drawRect(highlight)
+        }
     }
 }
 
