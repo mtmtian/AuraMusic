@@ -9,6 +9,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import com.auramusic.app.BuildConfig
+import com.auramusic.app.R
 import com.auramusic.app.ui.screens.CrashActivity
 import timber.log.Timber
 import java.io.PrintWriter
@@ -49,8 +50,15 @@ class CrashHandler private constructor(
             throwable.printStackTrace(PrintWriter(this))
         }.toString()
 
+        val title = if (BuildConfig.PROJECTOR_BUILD) {
+            val appName = applicationContext.getString(R.string.app_name)
+            val subject = applicationContext.getString(R.string.crash_report_subject)
+            "$appName $subject"
+        } else {
+            "AuraMusic Crash Report"
+        }
         return buildString {
-            appendLine("AuraMusic Crash Report")
+            appendLine(title)
             appendLine("=".repeat(50))
             appendLine()
             appendLine("Manufacturer: ${Build.MANUFACTURER}")

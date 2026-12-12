@@ -749,7 +749,7 @@ class MusicService :
                     }
                 )
             }
-            val pendingIntentClass = if (isTv) {
+            val pendingIntentClass = if (isTv || com.auramusic.app.BuildConfig.PROJECTOR_BUILD) {
                 try { Class.forName("com.auramusic.app.TvMainActivity") } catch (_: Exception) { null }
             } else null
             val pending = PendingIntent.getActivity(
@@ -910,7 +910,7 @@ class MusicService :
                         0,
                         Intent(
                             this,
-                            if (isTv) {
+                            if (isTv || com.auramusic.app.BuildConfig.PROJECTOR_BUILD) {
                                 try {
                                     Class.forName("com.auramusic.app.TvMainActivity")
                                 } catch (_: Exception) {

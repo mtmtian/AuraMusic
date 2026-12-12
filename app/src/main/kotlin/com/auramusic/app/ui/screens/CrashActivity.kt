@@ -42,8 +42,11 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
+import com.auramusic.app.BuildConfig
 import com.auramusic.app.R
 import com.auramusic.app.ui.theme.AuraMusicTheme
+import com.auramusic.app.ui.tv.KeepProjectorWindowImmersive
+import com.auramusic.app.ui.tv.hideProjectorSystemBars
 import com.auramusic.app.utils.CrashHandler
 import java.io.File
 import java.text.SimpleDateFormat
@@ -55,10 +58,12 @@ class CrashActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        window.hideProjectorSystemBars()
         
         val crashLog = intent.getStringExtra(CrashHandler.EXTRA_CRASH_LOG) ?: getString(R.string.crash_no_log)
         
         setContent {
+            KeepProjectorWindowImmersive(window)
             val darkTheme = isSystemInDarkTheme()
             AuraMusicTheme(darkTheme = darkTheme) {
                 CrashScreen(
@@ -74,7 +79,8 @@ class CrashActivity : ComponentActivity() {
         try {
             // Create crash log file
             val timestamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
-            val fileName = "auramusic_crash_$timestamp.txt"
+            val appName = if (BuildConfig.PROJECTOR_BUILD) getString(R.string.app_name) else "auramusic"
+            val fileName = "${appName}_crash_$timestamp.txt"
             val crashFile = File(cacheDir, fileName)
             crashFile.writeText(crashLog)
             
