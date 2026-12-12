@@ -829,7 +829,7 @@ private fun TvTopBar(
     var initialFocusGranted by remember(visit) { mutableStateOf(false) }
     LaunchedEffect(visit, windowFocused) {
         if (windowFocused && !initialFocusGranted && acquireInitialFocus &&
-            visit?.pending == null && visit?.usedRemote != true
+            visit?.maySetDefaultFocus != false
         ) {
             initialFocusGranted = topBarFocus.requestFocus()
         }
@@ -1012,7 +1012,7 @@ fun TvHomeScreen(
         LocalInputModeManager.current.inputMode == InputMode.Keyboard
     var initialCardFocused by remember(visit) { mutableStateOf(false) }
     LaunchedEffect(windowFocused, hasCards, isLoading, playerConnection != null, visit) {
-        if (!windowFocused || initialCardFocused || visit?.pending != null || visit?.usedRemote == true) {
+        if (!windowFocused || initialCardFocused || visit?.maySetDefaultFocus == false) {
             return@LaunchedEffect
         }
         if (hasCards) {
@@ -1023,7 +1023,7 @@ fun TvHomeScreen(
             return@LaunchedEffect
         }
         androidx.compose.runtime.withFrameNanos { }
-        if (visit?.usedRemote != true && visit?.pending == null) {
+        if (visit?.maySetDefaultFocus != false) {
             val granted = homeFocus.requestFocus(FocusDirection.Enter)
             if (hasCards && granted) initialCardFocused = true
         }

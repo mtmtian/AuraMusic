@@ -28,6 +28,7 @@ import androidx.compose.ui.focus.onFocusChanged
 
 internal class TvFocusVisit(initial: TvFocusBookmark?, private val save: (TvFocusBookmark) -> Unit) {
     private var last = initial
+    private var receivedContentFocus = false
     var usedRemote = false
         private set
     var pending by mutableStateOf(initial)
@@ -35,12 +36,16 @@ internal class TvFocusVisit(initial: TvFocusBookmark?, private val save: (TvFocu
     var target by mutableStateOf<TvFocusKey?>(null)
         private set
 
+    val maySetDefaultFocus: Boolean
+        get() = !usedRemote && pending == null && !receivedContentFocus
+
     fun select(bookmark: TvFocusBookmark, key: TvFocusKey) {
         if (pending == bookmark) target = key
     }
 
     fun focused(bookmark: TvFocusBookmark) {
         if (pending != null && target != bookmark.key) return
+        receivedContentFocus = true
         last = bookmark
         save(bookmark)
         cancel()

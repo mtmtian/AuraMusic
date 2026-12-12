@@ -77,6 +77,19 @@ class TvInteractionTest {
         assertEquals(selected, visit.pending)
     }
 
+    @Test fun foregroundingAfterProgrammaticRestoreKeepsTheContentFocus() {
+        val original = TvFocusBookmark(TvFocusKey("home", "second-shelf-card", 0), 0)
+        val returned = TvFocusVisit(original) {}
+        assertTrue(TvFocusVisit(null) {}.maySetDefaultFocus)
+        assertFalse(returned.maySetDefaultFocus)
+
+        returned.select(original, original.key)
+        returned.focused(original)
+        assertNull(returned.pending)
+        assertFalse(returned.usedRemote)
+        assertFalse(returned.maySetDefaultFocus)
+    }
+
     @Test fun lateLyricsRespectTheManualQueueChoice() {
         assertEquals(TvPlayerPanel.Queue, tvPlayerPanel(null, prefersMedia = true, hasMedia = false))
         assertEquals(TvPlayerPanel.Media, tvPlayerPanel(null, prefersMedia = true, hasMedia = true))
