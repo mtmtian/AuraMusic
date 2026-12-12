@@ -73,6 +73,7 @@ import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.Mic
 import com.auramusic.app.LocalPlayerConnection
+import com.auramusic.app.BuildConfig
 import com.auramusic.app.db.entities.Song
 import com.auramusic.app.models.toMediaMetadata
 import com.auramusic.app.utils.makeTimeString
@@ -364,7 +365,7 @@ enum class TvSection(val label: String) {
       // misses for two hours, and forceRefresh makes this first check truthful
       // even if a manual check happened in the previous session.
       LaunchedEffect(checkForUpdates) {
-          if (!checkForUpdates) return@LaunchedEffect
+          if (BuildConfig.PROJECTOR_BUILD || !checkForUpdates) return@LaunchedEffect
           val result = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
               Updater.checkForUpdate(forceRefresh = true)
           }
@@ -709,7 +710,7 @@ enum class TvSection(val label: String) {
                                              focusRequester = overlayFocusRequester,
                                              onNavigateUp = onUp,
                                          )
-                                         TvDestination.UpdaterScreen -> TvUpdaterScreen(
+                                         TvDestination.UpdaterScreen -> if (!BuildConfig.PROJECTOR_BUILD) TvUpdaterScreen(
                                              onBackClick = { navigator.popBack() },
                                              focusRequester = overlayFocusRequester,
                                              onNavigateUp = onUp,
@@ -3941,7 +3942,7 @@ fun TvSettingsScreen(
 
         item(key = "info_label") { TvSettingsSectionLabel("Information") }
 
-        item(key = "updater_settings") {
+        if (!BuildConfig.PROJECTOR_BUILD) item(key = "updater_settings") {
             TvSettingsCategoryItem(
                 title = "Check for Updates",
                 subtitle = "Check for new AuraMusic TV versions",

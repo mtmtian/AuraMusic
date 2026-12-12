@@ -34,6 +34,7 @@ android {
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true
+        buildConfigField("Boolean", "PROJECTOR_BUILD", "false")
 
         // Last.fm API key/secret: public, hardcoded constants (extractable from the
         // published APK). They must live in source so F-Droid's rebuild produces the
@@ -162,6 +163,13 @@ android {
             keyAlias = localProperties.getProperty("release.keyAlias", "")
             keyPassword = localProperties.getProperty("release.keyPassword", "")
         }
+
+        create("projector") {
+            storeFile = providers.environmentVariable("AURAMUSIC_PROJECTOR_KEYSTORE").orNull?.let { file(it) }
+            storePassword = providers.environmentVariable("AURAMUSIC_PROJECTOR_STORE_PASSWORD").orNull
+            keyAlias = "projector"
+            keyPassword = storePassword
+        }
         
         getByName("debug") {
             val storeFilePath = localProperties.getProperty("debug.storeFile", "")
@@ -212,6 +220,13 @@ android {
             ndk {
                 debugSymbolLevel = "FULL"
             }
+        }
+        create("projector") {
+            initWith(getByName("release"))
+            applicationIdSuffix = ".projector"
+            matchingFallbacks += "release"
+            signingConfig = signingConfigs.getByName("projector")
+            buildConfigField("Boolean", "PROJECTOR_BUILD", "true")
         }
     }
 
@@ -297,6 +312,16 @@ android {
             excludes += "META-INF/LICENSE.md"
             excludes += "META-INF/INDEX.LIST"
             excludes += "META-INF/io.netty.versions.properties"
+        }
+    }
+}
+
+androidComponents {
+    beforeVariants(selector().withBuildType("projector")) { variant ->
+        variant.enable = variant.productFlavors.containsAll(
+            listOf("ui" to "tv", "variant" to "foss"),
+        ) && variant.productFlavors.any { (dimension, flavor) ->
+            dimension == "abi" && flavor in setOf("arm64", "armeabi")
         }
     }
 }
