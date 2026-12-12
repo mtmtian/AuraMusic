@@ -277,7 +277,8 @@ fun TvPlayerScreen(
 ) {
     val pc = playerConnection ?: LocalPlayerConnection.current
     val player by pc?.service?.playerFlow?.collectAsState() ?: remember { mutableStateOf(null) }
-    val audioPlaying = tvActuallyPlaying(player)
+    val audioPlaying by pc?.isPlaying?.collectAsState() ?: remember { mutableStateOf(false) }
+    val audioAdvancing = tvActuallyPlaying(player)
     val playbackError by pc?.error?.collectAsState() ?: remember { mutableStateOf(null) }
     val retryable = playbackError != null
     val song by pc?.currentSong?.collectAsState(initial = null) ?: remember { mutableStateOf(null) }
@@ -288,6 +289,7 @@ fun TvPlayerScreen(
     val guest by pc?.guestVideoActive?.collectAsState() ?: remember { mutableStateOf(false) }
     val videoQueueState by VideoPlaybackManager.uiState.collectAsState()
     val isPlaying = if (guest) videoQueueState.isPlaying else audioPlaying
+    val advancing = if (guest) videoQueueState.isPlaying else audioAdvancing
     val videoQueue = if (guest) videoQueueState.tvQueue() else emptyList()
     val guestId = if (guest) videoQueueState.session?.videoId else null
     val videoEnabled by rememberPreference(VideoModeEnabledKey, true)
@@ -396,10 +398,10 @@ fun TvPlayerScreen(
         }
         requestedFocus = null
     }
-    LaunchedEffect(full, trackKey, isPlaying, retryable, interaction, overlay, timerOpen, content, splitPaneFocused) {
+    LaunchedEffect(full, trackKey, advancing, retryable, interaction, overlay, timerOpen, content, splitPaneFocused) {
         controlsVisible = true
         val canHide = full || (content == TvContent.Lyrics && !splitPaneFocused)
-        if (canHide && isPlaying && !retryable && overlay == null && !timerOpen) {
+        if (canHide && advancing && !retryable && overlay == null && !timerOpen) {
             delay(if (full) 5000L else TV_SPLIT_IDLE_MS)
             controlsVisible = false
         }
@@ -456,8 +458,7 @@ fun TvPlayerScreen(
     val seek: (Boolean) -> Unit = { forward -> player?.seekWithinTvItem(forward) }
     val skip: (Boolean) -> Unit = { forward -> pc?.let { TvPlayback.skip(it, forward) } }
     val togglePlay: () -> Unit = {
-        if (retryable || player?.playbackState == Player.STATE_ENDED) pc?.let(TvPlayback::resumeSelected)
-        else pc?.togglePlayPause()
+        if (isPlaying && !retryable) pc?.pause() else pc?.let(TvPlayback::resumeSelected)
     }
     val onSelectWindow: (Timeline.Window, Boolean) -> Unit = { window, current ->
         if (current) togglePlay() else player?.seekToTvQueueWindow(window.uid)

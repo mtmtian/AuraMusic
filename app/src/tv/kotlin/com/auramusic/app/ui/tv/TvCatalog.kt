@@ -51,10 +51,10 @@ internal class TvSession(p: Preferences) {
     fun ready() = YouTube.cookie.orEmpty() == cookie.orEmpty() && YouTube.oauthToken == token &&
         YouTube.dataSyncId == channel && (visitor == null || YouTube.visitorData == visitor)
 
-    fun visible(track: DisplaySong) = (!explicit || !track.explicit) && (!video || when (track) {
-        is DisplaySong.LocalSong -> track.song.song.isVideo
-        is DisplaySong.YouTubeSong -> track.songItem.isVideoSong
-    })
+    fun visible(track: DisplaySong) = when (track) {
+        is DisplaySong.LocalSong -> filterLocal(listOf(track.song)).isNotEmpty()
+        is DisplaySong.YouTubeSong -> filter(listOf(track.songItem)).isNotEmpty()
+    }
 
     fun filterLocal(items: List<Song>) = items.filterLocalExplicit(explicit).filterLocalVideos(video)
 
@@ -204,6 +204,13 @@ private fun BrowseResponse.sections() =
         ?: contents?.singleColumnBrowseResultsRenderer?.tabs?.firstOrNull()?.tabRenderer?.content?.sectionListRenderer
         ?: contents?.sectionListRenderer
 
+private fun List<Continuation>?.tvToken(): String? {
+    if (isNullOrEmpty()) return null
+    // An unrecognised continuation is a failed page, never an end-of-list marker.
+    return firstNotNullOfOrNull { it.nextContinuationData?.continuation?.takeIf(String::isNotBlank) }
+        ?: error("Unrecognised continuation")
+}
+
 internal fun BrowseResponse.homeRows(): TvPage {
     val first = sections()
     val more = continuationContents?.sectionListContinuation
@@ -222,7 +229,7 @@ internal fun BrowseResponse.homeRows(): TvPage {
         if (items.isEmpty()) null else TvShelfData(title, items, endpoint?.browseId ?: title)
     }
     check(rows.isNotEmpty() || sections.isEmpty())
-    return TvPage(rows, (first?.continuations ?: more?.continuations)?.getContinuation())
+    return TvPage(rows, (first?.continuations ?: more?.continuations).tvToken())
 }
 
 internal fun BrowseResponse.libraryRows(feed: TvFeed): TvPage {
@@ -263,15 +270,24 @@ internal fun BrowseResponse.libraryRows(feed: TvFeed): TvPage {
             else -> false
         }
     }
+    entries.forEach { entry ->
+        entry.continuationItemRenderer?.let {
+            check(!it.continuationEndpoint?.continuationCommand?.token.isNullOrBlank())
+        }
+    }
+    val standalone = more?.sectionListContinuation?.takeIf { section ->
+        section.contents.all { it.musicPlaylistShelfRenderer != null }
+    }
     val next = actions.flatten().getContinuation() ?: entries.getContinuation() ?: when {
-        playlistPage -> playlists.firstNotNullOfOrNull { it.continuations?.getContinuation() }
-            ?: more?.musicPlaylistShelfContinuation?.continuations?.getContinuation()
+        playlistPage -> playlists.firstNotNullOfOrNull { it.continuations.tvToken() }
+            ?: more?.musicPlaylistShelfContinuation?.continuations.tvToken()
+            ?: standalone?.continuations.tvToken()
         grids.isNotEmpty() || more?.gridContinuation != null ->
-            grids.firstNotNullOfOrNull { it.continuations?.getContinuation() }
-                ?: more?.gridContinuation?.continuations?.getContinuation()
-        else -> shelves.firstNotNullOfOrNull { it.continuations?.getContinuation() }
-            ?: if (feed == TvFeed.Likes) null else more?.sectionListContinuation?.continuations?.getContinuation()
-                ?: first?.continuations?.getContinuation()
+            grids.firstNotNullOfOrNull { it.continuations.tvToken() }
+                ?: more?.gridContinuation?.continuations.tvToken()
+        else -> shelves.firstNotNullOfOrNull { it.continuations.tvToken() }
+            ?: if (feed == TvFeed.Likes) null else more?.sectionListContinuation?.continuations.tvToken()
+                ?: first?.continuations.tvToken()
     }
     check(valid.isNotEmpty() || cards.isEmpty() && entries.all { it.continuationItemRenderer != null } &&
         (entries.isEmpty() || next != null))

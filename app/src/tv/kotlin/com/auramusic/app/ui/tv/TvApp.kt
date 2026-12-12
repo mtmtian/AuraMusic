@@ -366,6 +366,7 @@ enum class TvSection(val label: Int) {
       val activePlayer by playerConnection?.service?.playerFlow?.collectAsState()
           ?: remember { mutableStateOf(null) }
       val playing = if (guestVideoPlaying) videoUiState.isPlaying else tvActuallyPlaying(activePlayer)
+      val pauseAction = if (guestVideoPlaying) videoUiState.isPlaying else isPlayingState.value
       val resumed = TvPlaybackWindow(playing)
       val idleEligible = resumed && playing && !guestVideoPlaying && currentMediaMetadata != null &&
           !navigator.hasDetail && sectionState.value in listOf(TvSection.HOME, TvSection.LIBRARY) &&
@@ -599,7 +600,7 @@ enum class TvSection(val label: Int) {
                  if (currentDestination != TvDestination.Player) {
                      TvTopBar(
                          section = sectionState.value,
-                         isPlaying = isPlayingState.value,
+                         isPlaying = pauseAction,
                          title = currentMediaMetadata?.title ?: currentSong?.title ?: videoUiState.session?.title.orEmpty(),
                          artist = currentMediaMetadata?.artists?.joinToString(", ") { it.name }
                              ?: currentSong?.artists?.joinToString(", ") { it.name }
@@ -617,8 +618,9 @@ enum class TvSection(val label: Int) {
                              navigator.navigate(TvDestination.Player)
                          },
                          onTogglePlaying = {
-                             playerConnection?.togglePlayPause()
-                             if (!playing && playerConnection != null) {
+                             if (pauseAction) playerConnection?.pause()
+                             else if (playerConnection != null) {
+                                 TvPlayback.resumeSelected(playerConnection)
                                  returnToMini = true
                                  navigator.navigate(TvDestination.Player)
                              }

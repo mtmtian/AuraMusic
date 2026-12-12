@@ -61,16 +61,9 @@ internal fun TvBrowseQueue(
 ) {
     val navigator = LocalTvNavigator.current
     fun play(current: Boolean, change: () -> Boolean) {
-        val pause = current && player.isPlaying.value
-        when {
-            pause -> player.togglePlayPause()
-            current -> TvPlayback.resumeSelected(player)
-            !change() -> return
-        }
-        if (!pause) {
-            onClose()
-            navigator.navigate(TvDestination.Player)
-        }
+        if (current) TvPlayback.resumeSelected(player) else if (!change()) return
+        onClose()
+        navigator.navigate(TvDestination.Player)
     }
     val currentAudioIndex by player.currentWindowIndex.collectAsState()
     val currentIndex = if (video.isEmpty()) currentAudioIndex else video.indexOfFirst { it.videoId == currentVideoId }

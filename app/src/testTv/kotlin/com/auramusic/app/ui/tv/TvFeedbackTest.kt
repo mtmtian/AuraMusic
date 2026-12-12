@@ -172,6 +172,25 @@ class TvFeedbackTest {
         assertEquals(listOf("a","b"), tracks.map { DisplaySong.YouTubeSong(it) }.filter(session::visible).map { it.id })
     }
 
+    @Test fun onlyStandalonePlaylistContinuationUsesOuterToken() {
+        val page = response(""""continuationContents":{"sectionListContinuation":{"contents":[
+            {"musicPlaylistShelfRenderer":{"contents":[]}}
+        ],"continuations":[{"nextContinuationData":{"continuation":"more-likes"}}]}}""")
+        assertEquals("more-likes", page.libraryRows(TvFeed.Likes).next)
+    }
+
+    @Test fun invalidTokenDoesNotFinalizeAnIncompletePage() {
+        val page = response(""""continuationContents":{"musicPlaylistShelfContinuation":{"contents":[
+            {"musicResponsiveListItemRenderer":{"playlistItemData":{"videoId":"test","playlistSetVideoId":"set"},
+            "flexColumns":[{"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[{"text":"Track"}]}}}],
+            "thumbnail":{"musicThumbnailRenderer":{"thumbnail":{"thumbnails":[{"url":"fixture","width":16,"height":16}]}}}}},
+            {"continuationItemRenderer":{"continuationEndpoint":{"continuationCommand":{}}}}
+        ]}}""")
+        assertTrue(runCatching { page.libraryRows(TvFeed.Likes) }.isFailure)
+        val home = response(""""continuationContents":{"sectionListContinuation":{"contents":[],"continuations":[{}]}}""")
+        assertTrue(runCatching { home.homeRows() }.isFailure)
+    }
+
     @Test fun measuredLineCenteredWithEdgePaddingAndVariableHeights() {
         for (height in listOf(48, 96, 144)) {
             for (viewport in listOf(360, 720)) {
