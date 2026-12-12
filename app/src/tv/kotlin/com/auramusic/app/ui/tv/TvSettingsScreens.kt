@@ -203,7 +203,7 @@ import kotlin.math.roundToInt
             // it instead of on top of it: the sign-in header used to be laid out in the
             // same strip the app bar occupies, so the two sat on each other and the
             // sign-in details ran through the bar as soon as the page filled.
-            Spacer(modifier = Modifier.height(47.5.dp))
+            Spacer(modifier = Modifier.height(TvSpacing.barHeight))
 
             // Sign-in header, below the app bar rather than inside it.
             Row(
@@ -451,7 +451,7 @@ import kotlin.math.roundToInt
 
     LazyColumn(
         modifier = Modifier
-            .fillMaxSize()
+            .fillMaxSize().padding(top = TvSpacing.barHeight)
             .onPreviewKeyEvent { event ->
                 if (event.type == KeyEventType.KeyDown && event.key == Key.DirectionUp) {
                     if (backButtonFocused) {
@@ -464,7 +464,7 @@ import kotlin.math.roundToInt
                     false
                 }
             },
-        contentPadding = PaddingValues(start = 32.dp, top = 47.5.dp, end = 32.dp, bottom = 12.dp),
+        contentPadding = PaddingValues(start = 32.dp, top = 8.dp, end = 32.dp, bottom = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item {
@@ -607,7 +607,7 @@ import kotlin.math.roundToInt
 
      LazyColumn(
          modifier = Modifier
-             .fillMaxSize()
+             .fillMaxSize().padding(top = TvSpacing.barHeight)
              .onPreviewKeyEvent { event ->
                  if (event.type == KeyEventType.KeyDown && event.key == Key.DirectionUp) {
                      if (backButtonFocused) {
@@ -620,7 +620,7 @@ import kotlin.math.roundToInt
                      false
                  }
              },
-         contentPadding = PaddingValues(start = 24.dp, top = 47.5.dp, end = 24.dp, bottom = 8.dp),
+         contentPadding = PaddingValues(start = 24.dp, top = 8.dp, end = 24.dp, bottom = 8.dp),
          verticalArrangement = Arrangement.spacedBy(12.dp),
      ) {
         item {
@@ -697,7 +697,7 @@ import kotlin.math.roundToInt
 
     LazyColumn(
         modifier = Modifier
-            .fillMaxSize()
+            .fillMaxSize().padding(top = TvSpacing.barHeight)
             .onPreviewKeyEvent { event ->
                 if (event.type == KeyEventType.KeyDown && event.key == Key.DirectionUp) {
                     if (backButtonFocused) {
@@ -710,7 +710,7 @@ import kotlin.math.roundToInt
                     false
                 }
             },
-        contentPadding = PaddingValues(start = 24.dp, top = 47.5.dp, end = 24.dp, bottom = 8.dp),
+        contentPadding = PaddingValues(start = 24.dp, top = 8.dp, end = 24.dp, bottom = 8.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item {
@@ -809,7 +809,7 @@ import kotlin.math.roundToInt
 
     LazyColumn(
         modifier = Modifier
-            .fillMaxSize()
+            .fillMaxSize().padding(top = TvSpacing.barHeight)
             .onPreviewKeyEvent { event ->
                 if (event.type == KeyEventType.KeyDown && event.key == Key.DirectionUp) {
                     if (backButtonFocused) {
@@ -822,7 +822,7 @@ import kotlin.math.roundToInt
                     false
                 }
             },
-        contentPadding = PaddingValues(start = 24.dp, top = 47.5.dp, end = 24.dp, bottom = 8.dp),
+        contentPadding = PaddingValues(start = 24.dp, top = 8.dp, end = 24.dp, bottom = 8.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item {
@@ -1127,13 +1127,13 @@ fun TvLastFMSettingsScreen(
 
     LazyColumn(
         modifier = Modifier
-            .fillMaxSize()
+            .fillMaxSize().padding(top = TvSpacing.barHeight)
             .onPreviewKeyEvent { event ->
                 if (event.type == KeyEventType.KeyDown && event.key == Key.DirectionUp) {
                     if (backButtonFocused) { onNavigateUp?.invoke(); true } else false
                 } else false
             },
-        contentPadding = PaddingValues(start = 32.dp, top = 47.5.dp, end = 32.dp, bottom = 12.dp),
+        contentPadding = PaddingValues(start = 32.dp, top = 8.dp, end = 32.dp, bottom = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item {
@@ -1284,7 +1284,7 @@ fun TvPlaybackSettingsScreen(
 
     LazyColumn(
         modifier = Modifier
-            .fillMaxSize()
+            .fillMaxSize().padding(top = TvSpacing.barHeight)
             .onPreviewKeyEvent { event ->
                 if (event.type == KeyEventType.KeyDown && event.key == Key.DirectionUp) {
                     if (backButtonFocused) {
@@ -1297,7 +1297,7 @@ fun TvPlaybackSettingsScreen(
                     false
                 }
             },
-        contentPadding = PaddingValues(start = 24.dp, top = 47.5.dp, end = 24.dp, bottom = 8.dp),
+        contentPadding = PaddingValues(start = 24.dp, top = 8.dp, end = 24.dp, bottom = 8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         item {
@@ -1624,7 +1624,7 @@ fun TvPlaybackSettingsScreen(
 
     LazyColumn(
         modifier = Modifier
-            .fillMaxSize()
+            .fillMaxSize().padding(top = TvSpacing.barHeight)
             .onPreviewKeyEvent { event ->
                 if (event.type == KeyEventType.KeyDown && event.key == Key.DirectionUp) {
                     if (backButtonFocused) {
@@ -1637,7 +1637,7 @@ fun TvPlaybackSettingsScreen(
                     false
                 }
             },
-        contentPadding = PaddingValues(start = 24.dp, top = 47.5.dp, end = 24.dp, bottom = 8.dp),
+        contentPadding = PaddingValues(start = 24.dp, top = 8.dp, end = 24.dp, bottom = 8.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item {
@@ -1957,7 +1957,7 @@ private fun TvPlaceholderSettings(
 
     LazyColumn(
         modifier = Modifier
-            .fillMaxSize()
+            .fillMaxSize().padding(top = TvSpacing.barHeight)
             .onPreviewKeyEvent { event ->
                 if (event.type == KeyEventType.KeyDown && event.key == Key.DirectionUp) {
                     if (backButtonFocused) {
@@ -1970,7 +1970,7 @@ private fun TvPlaceholderSettings(
                     false
                 }
             },
-        contentPadding = PaddingValues(start = 24.dp, top = 47.5.dp, end = 24.dp, bottom = 8.dp),
+        contentPadding = PaddingValues(start = 24.dp, top = 8.dp, end = 24.dp, bottom = 8.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item {
@@ -2087,14 +2087,14 @@ fun TvProjectivyPreviewSettingsScreen(
 
     LazyColumn(
         modifier = Modifier
-            .fillMaxSize()
+            .fillMaxSize().padding(top = TvSpacing.barHeight)
             .onPreviewKeyEvent { event ->
                 if (event.type == KeyEventType.KeyDown && event.key == Key.DirectionUp && backButtonFocused) {
                     onNavigateUp?.invoke()
                     true
                 } else false
             },
-        contentPadding = PaddingValues(start = 24.dp, top = 47.5.dp, end = 24.dp, bottom = 8.dp),
+        contentPadding = PaddingValues(start = 24.dp, top = 8.dp, end = 24.dp, bottom = 8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         item {
@@ -2193,7 +2193,7 @@ fun TvSystemSettingsScreen(
 
     LazyColumn(
         modifier = Modifier
-            .fillMaxSize()
+            .fillMaxSize().padding(top = TvSpacing.barHeight)
             .onPreviewKeyEvent { event ->
                 if (event.type == KeyEventType.KeyDown && event.key == Key.DirectionUp) {
                     if (backButtonFocused) {
@@ -2206,7 +2206,7 @@ fun TvSystemSettingsScreen(
                     false
                 }
             },
-        contentPadding = PaddingValues(start = 24.dp, top = 47.5.dp, end = 24.dp, bottom = 8.dp),
+        contentPadding = PaddingValues(start = 24.dp, top = 8.dp, end = 24.dp, bottom = 8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         item {

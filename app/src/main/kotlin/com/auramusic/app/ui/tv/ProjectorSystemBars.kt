@@ -20,6 +20,9 @@ import com.auramusic.app.BuildConfig
 
 internal fun Window.hideProjectorSystemBars() {
     if (!BuildConfig.PROJECTOR_BUILD) return
+    // On API 28 regaining focus can briefly re-inset the window by a status-bar
+    // height. Keep its bounds fixed so bringIntoView does not scroll the focused row.
+    WindowCompat.setDecorFitsSystemWindows(this, false)
     WindowCompat.getInsetsController(this, decorView).apply {
         systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         hide(WindowInsetsCompat.Type.systemBars())

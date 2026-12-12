@@ -1841,7 +1841,7 @@ fun TvSearchScreen(
     LazyColumn(
         state = searchListState,
         modifier = Modifier
-            .fillMaxSize()
+            .fillMaxSize().padding(top = TvSpacing.barHeight)
             .onPreviewKeyEvent { event ->
                 if (event.type == KeyEventType.KeyDown && event.key == Key.DirectionUp) {
                     // Only navigate to top bar if focus is on the search bar (first item, index 0)
@@ -1855,7 +1855,7 @@ fun TvSearchScreen(
                     false
                 }
             },
-        contentPadding = PaddingValues(start = TvSpacing.safeHorizontal, top = TvSpacing.barHeight + 6.dp, end = TvSpacing.safeHorizontal, bottom = 20.dp),
+        contentPadding = PaddingValues(start = TvSpacing.safeHorizontal, top = 6.dp, end = TvSpacing.safeHorizontal, bottom = 20.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item(key = "search_bar") {
@@ -2531,7 +2531,7 @@ private data class TvSettingEntry(
 
     LazyColumn(
         modifier = Modifier
-            .fillMaxSize()
+            .fillMaxSize().padding(top = TvSpacing.barHeight)
             .onPreviewKeyEvent { event ->
                 if (event.type == KeyEventType.KeyDown && event.key == Key.DirectionUp) {
                     if (backButtonFocused) {
@@ -2544,7 +2544,7 @@ private data class TvSettingEntry(
                     false
                 }
             },
-        contentPadding = PaddingValues(start = 32.dp, top = TvSpacing.barHeight + 6.dp, end = 32.dp, bottom = 12.dp),
+        contentPadding = PaddingValues(start = 32.dp, top = 6.dp, end = 32.dp, bottom = 12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         item {
