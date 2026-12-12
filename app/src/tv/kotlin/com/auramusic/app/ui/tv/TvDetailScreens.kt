@@ -348,7 +348,11 @@ fun TvArtistDetailScreen(artistId: String, playerConnection: PlayerConnection?, 
     // needs the browseId (PL...). Asking for "VLLP..." returns a valid but empty
     // page, which is why every saved playlist showed "0 songs" on TV.
     val remoteId = localPlaylist?.playlist?.browseId?.takeIf { it.isNotBlank() } ?: playlistId
-    val isLikedMusic = remoteId == "LM"
+    val isLikedMusic = remoteId == "LM" || remoteId == "VLLM"
+    val catalog = LocalTvCatalog.current
+    val likes = if (isLikedMusic && catalog?.session?.authenticated(TvFeed.Likes) == true)
+        rememberTvLibraryFeed(TvFeed.Likes) else null
+    val remoteLikes = likes?.rows?.flatMap { it.items }?.filterIsInstance<SongItem>()?.distinctBy { it.id }.orEmpty()
 
     val localPlaylistSongs by database.playlistSongs(playlistId).collectAsState(emptyList())
     val localLikedSongs by database.likedSongs(SongSortType.CREATE_DATE, false).collectAsState(emptyList())
@@ -378,7 +382,9 @@ fun TvArtistDetailScreen(artistId: String, playerConnection: PlayerConnection?, 
             }
     }
 
-    val displaySongs = if (localSongs.isNotEmpty()) {
+    val displaySongs = if (remoteLikes.isNotEmpty()) {
+        remoteLikes.map { DisplaySong.YouTubeSong(it) }
+    } else if (localSongs.isNotEmpty()) {
         localSongs.map { DisplaySong.LocalSong(it) }
     } else {
         ytSongs.value?.map { DisplaySong.YouTubeSong(it) } ?: emptyList()
@@ -390,7 +396,7 @@ fun TvArtistDetailScreen(artistId: String, playerConnection: PlayerConnection?, 
         localPlaylist?.playlist?.name ?: ytPlaylist.value?.title ?: "Playlist"
     }
     val displayThumbnail = if (isLikedMusic) {
-        localSongs.firstOrNull()?.thumbnailUrl
+        remoteLikes.firstOrNull()?.thumbnail ?: localSongs.firstOrNull()?.thumbnailUrl
     } else {
         localPlaylist?.playlist?.thumbnailUrl ?: ytPlaylist.value?.thumbnail
     }
@@ -423,7 +429,12 @@ fun TvArtistDetailScreen(artistId: String, playerConnection: PlayerConnection?, 
     TvDetailLayout(
         title = displayTitle,
         subtitle = "",
-        meta = if (displaySongs.isNotEmpty() || ytSongs.value != null || !isYtPlaylist) "$songCount songs" else "",
+        meta = when {
+            likes?.failed == true -> stringResource(R.string.error_loading)
+            likes?.loading == true || likes?.next != null -> stringResource(R.string.tv_loading)
+            displaySongs.isNotEmpty() || ytSongs.value != null || !isYtPlaylist -> "$songCount songs"
+            else -> ""
+        },
         thumbnailUrl = displayThumbnail,
         displaySongs = displaySongs,
         playerConnection = playerConnection,
@@ -434,9 +445,11 @@ fun TvArtistDetailScreen(artistId: String, playerConnection: PlayerConnection?, 
         showLikeButton = isYtPlaylist && (localPlaylist != null || ytPlaylist.value != null),
         isLiked = isLiked,
         onLikeClick = onLikeClick,
-        loading = isYtPlaylist && displaySongs.isEmpty() && ytSongs.value == null && ytError == null,
-        errorMessage = if (ytError != null) stringResource(R.string.error_loading) else null,
-        onRetry = if (ytError != null) {
+        loading = (likes?.loading == true && displaySongs.isEmpty()) || isYtPlaylist && displaySongs.isEmpty() && ytSongs.value == null && ytError == null,
+        errorMessage = if (ytError != null || likes?.failed == true) stringResource(R.string.error_loading) else null,
+        onRetry = if (likes?.failed == true) {
+            { catalog?.load(TvFeed.Likes, more = likes.next != null, refresh = true); Unit }
+        } else if (ytError != null) {
             { ytError = null; reloadKey.value++ }
         } else null,
     )
@@ -552,9 +565,11 @@ private fun TvDetailLayout(
                 if (displaySongs.isNotEmpty()) {
                     TvPrimaryButton(stringResource(R.string.play_all), Modifier.fillMaxWidth(), focusRequester = entryFocus) {
                         playerConnection.playAll(displaySongs, playAllTitle)
+                        if (playerConnection != null) navigator.navigate(TvDestination.Player)
                     }
                     TvSecondaryButton(stringResource(R.string.shuffle), Modifier.fillMaxWidth()) {
                         playerConnection.playAll(displaySongs.shuffled(), playAllTitle)
+                        if (playerConnection != null) navigator.navigate(TvDestination.Player)
                     }
                 }
                 if (showLikeButton) {
@@ -577,11 +592,15 @@ private fun TvDetailLayout(
                         onClick = {
                             if (!TvPlayback.openCurrent(playerConnection, navigator, song.id)) {
                                 playerConnection.playAll(displaySongs, playAllTitle, startIndex = index)
+                                if (playerConnection != null) navigator.navigate(TvDestination.Player)
                             }
                         },
                         modifier = Modifier.tvFocusItem(trackKeys[index], index),
                         index = index + 1,
                     )
+                }
+                if (displaySongs.isNotEmpty() && errorMessage != null) item {
+                    TvErrorScreen(errorMessage, onRetry = onRetry)
                 }
                 if (displaySongs.isEmpty()) item {
                     when {

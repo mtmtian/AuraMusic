@@ -45,8 +45,9 @@ object TvPlayback {
                 } else {
                     playerConnection?.playQueue(YouTubeQueue(WatchEndpoint(videoId = item.id), item.toMediaMetadata()))
                 }
+                navigator?.navigate(TvDestination.Player)
             }
-            else -> playerConnection?.playQueue(YouTubeQueue(WatchEndpoint(playlistId = item.id)))
+            else -> return
         }
     }
 
@@ -57,6 +58,7 @@ object TvPlayback {
     ) {
         if (openCurrent(playerConnection, navigator, item.id)) return
         playerConnection?.playQueue(YouTubeQueue(WatchEndpoint(videoId = item.id), item.toMediaMetadata()))
+        if (playerConnection != null) navigator?.navigate(TvDestination.Player)
     }
 
     fun playLibrarySong(
@@ -66,6 +68,7 @@ object TvPlayback {
     ) {
         if (openCurrent(playerConnection, navigator, song.id)) return
         playerConnection?.playQueue(YouTubeQueue.radio(song.toMediaMetadata()))
+        if (playerConnection != null) navigator?.navigate(TvDestination.Player)
     }
 
     internal fun openCurrent(player: PlayerConnection?, navigator: TvNavigator?, id: String): Boolean {
@@ -73,6 +76,7 @@ object TvPlayback {
         val activeId = if (player.guestVideoActive.value) VideoPlaybackManager.uiState.value.session?.videoId
         else player.mediaMetadata.value?.id
         if (id != activeId) return false
+        if (!player.isPlaying.value) player.togglePlayPause()
         navigator.navigate(TvDestination.Player)
         return true
     }

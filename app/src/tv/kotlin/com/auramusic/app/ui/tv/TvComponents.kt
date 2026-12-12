@@ -227,8 +227,7 @@ fun TvPrimaryButton(
         modifier = modifier
             .heightIn(min = TvSpacing.controlHeight)
             .let { if (focusRequester != null) it.focusRequester(focusRequester) else it }
-            .onFocusChanged { isFocused = it.isFocused }
-            .tvFocusBorder(isFocused, shape),
+            .onFocusChanged { isFocused = it.isFocused },
     ) {
         Text(text = label)
     }
@@ -248,6 +247,7 @@ fun TvSecondaryButton(
 
     OutlinedButton(
         onClick = onClick,
+        border = if (isFocused) null else ButtonDefaults.outlinedButtonBorder(),
         colors = ButtonDefaults.outlinedButtonColors(
             containerColor = if (isFocused) TvFocusFill else Color.Transparent,
         ),
@@ -255,8 +255,7 @@ fun TvSecondaryButton(
         shape = shape,
         modifier = modifier
             .heightIn(min = TvSpacing.controlHeight)
-            .onFocusChanged { isFocused = it.isFocused }
-            .tvFocusBorder(isFocused, shape),
+            .onFocusChanged { isFocused = it.isFocused },
     ) {
         Text(text = label, color = if (isFocused) TvFocusInk else MaterialTheme.colorScheme.onSurface)
     }
@@ -309,14 +308,13 @@ internal fun TvTab(
         modifier = modifier
             .height(36.dp)
             .semantics { this.selected = selected }
-            .onFocusChanged { focused = it.isFocused }
-            .tvFocusBorder(focused, shape),
+            .onFocusChanged { focused = it.isFocused },
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text(label, style = MaterialTheme.typography.titleSmall, maxLines = 1)
             Box(
-                Modifier.width(24.dp).height(3.dp).background(
-                    if (selected) foreground else Color.Transparent,
+                Modifier.width(20.dp).height(2.5.dp).background(
+                    if (selected && !focused) TvPlayingText else Color.Transparent, RoundedCornerShape(2.dp),
                 ),
             )
         }

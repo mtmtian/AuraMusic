@@ -74,6 +74,13 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.foundation.basicMarquee
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -133,11 +140,6 @@ internal fun TvPlayerControlButton(
                      Color.Transparent
                  },
                  shape = CircleShape,
-             )
-             .border(
-                 width = if (isFocusedState.value) 1.5.dp else 0.dp,
-                 color = if (isFocusedState.value) MaterialTheme.colorScheme.onSurface else Color.Transparent,
-                 shape = CircleShape
              ),
      ) {
          if (icon != null) {
@@ -272,12 +274,10 @@ private enum class TvPlayerOverlay { Content, Queue, Quality, Captions }
 @Composable
 fun TvPlayerScreen(
     playerConnection: PlayerConnection?,
-    onFullscreenVisibilityChange: (Boolean) -> Unit,
-    onVideoVisibilityChange: (Boolean) -> Unit,
 ) {
     val pc = playerConnection ?: LocalPlayerConnection.current
     val player by pc?.service?.playerFlow?.collectAsState() ?: remember { mutableStateOf(null) }
-    val isPlaying by pc?.isPlaying?.collectAsState() ?: remember { mutableStateOf(false) }
+    val audioPlaying by pc?.isPlaying?.collectAsState() ?: remember { mutableStateOf(false) }
     val playbackError by pc?.error?.collectAsState() ?: remember { mutableStateOf(null) }
     val retryable = playbackError != null
     val song by pc?.currentSong?.collectAsState(initial = null) ?: remember { mutableStateOf(null) }
@@ -287,6 +287,7 @@ fun TvPlayerScreen(
     val shuffled by pc?.shuffleModeEnabled?.collectAsState() ?: remember { mutableStateOf(false) }
     val guest by pc?.guestVideoActive?.collectAsState() ?: remember { mutableStateOf(false) }
     val videoQueueState by VideoPlaybackManager.uiState.collectAsState()
+    val isPlaying = if (guest) videoQueueState.isPlaying else audioPlaying
     val videoQueue = if (guest) videoQueueState.tvQueue() else emptyList()
     val guestId = if (guest) videoQueueState.session?.videoId else null
     val videoEnabled by rememberPreference(VideoModeEnabledKey, true)
@@ -308,16 +309,6 @@ fun TvPlayerScreen(
     val full = fullscreenState.visible(presentation, userBrowsing = splitPaneFocused, changingQuality = qualityTransition)
     val showVideo = full && videoEnabled && content == TvContent.Video
 
-    DisposableEffect(full) {
-        onFullscreenVisibilityChange(full)
-        onDispose { onFullscreenVisibilityChange(false) }
-    }
-
-    DisposableEffect(showVideo) {
-        onVideoVisibilityChange(showVideo)
-        onDispose { onVideoVisibilityChange(false) }
-    }
-
     var position by remember(trackKey) { mutableStateOf(0L) }
     var duration by remember(trackKey) { mutableStateOf(0L) }
     LaunchedEffect(player, trackKey) {
@@ -336,8 +327,11 @@ fun TvPlayerScreen(
     val timer = pc?.service?.sleepTimer
 
     var controlsVisible by remember(full, trackKey) { mutableStateOf(true) }
+    val controlOpacity by animateFloatAsState(if (controlsVisible) 1f else 0f,
+        animationSpec = tween(if (controlsVisible) 160 else 280), label = "transport")
     var transportHeight by remember { mutableStateOf(148.dp) }
     val density = LocalDensity.current
+    var menuAnchor by remember { mutableStateOf(Rect.Zero) }
     var interaction by remember { mutableStateOf(0) }
     var wakeKey by remember(full) { mutableStateOf<Key?>(null) }
     val playFocus = remember { FocusRequester() }
@@ -402,11 +396,11 @@ fun TvPlayerScreen(
         }
         requestedFocus = null
     }
-    LaunchedEffect(full, trackKey, isPlaying, retryable, interaction, overlay, timerOpen) {
-        if (!full) return@LaunchedEffect
+    LaunchedEffect(full, trackKey, isPlaying, retryable, interaction, overlay, timerOpen, content, splitPaneFocused) {
         controlsVisible = true
-        if (isPlaying && !retryable && overlay == null && !timerOpen) {
-            delay(5000)
+        val canHide = full || (content == TvContent.Lyrics && !splitPaneFocused)
+        if (canHide && isPlaying && !retryable && overlay == null && !timerOpen) {
+            delay(if (full) 5000L else TV_SPLIT_IDLE_MS)
             controlsVisible = false
         }
     }
@@ -478,17 +472,18 @@ fun TvPlayerScreen(
                     if (event.type == KeyEventType.KeyUp) wakeKey = null
                     return@onPreviewKeyEvent true
                 }
-                if (!full || event.type != KeyEventType.KeyDown || !event.key.isTvNavigationKey()) {
+                if (event.type != KeyEventType.KeyDown || !event.key.isTvNavigationKey()) {
                     return@onPreviewKeyEvent false
                 }
                 if (!controlsVisible) {
                     wakeKey = event.key
                     wakeControls()
+                    if (!full) requestedFocus = playFocus
                     return@onPreviewKeyEvent true
                 }
                 interaction++
                 // Let the seek bar's own Up destination return to Play first.
-                if (event.key == Key.DirectionUp && overlay == null && focusedTransport !== seekFocus) {
+                if (full && event.key == Key.DirectionUp && overlay == null && focusedTransport !== seekFocus) {
                     wakeKey = event.key
                     openOverlay(TvPlayerOverlay.Content, focusedTransport)
                     return@onPreviewKeyEvent true
@@ -551,7 +546,7 @@ fun TvPlayerScreen(
                     Column(
                         Modifier.align(Alignment.BottomCenter).fillMaxWidth()
                             .onSizeChanged { size -> transportHeight = with(density) { size.height.toDp() } }
-                            .graphicsLayer { alpha = if (controlsVisible) 1f else 0f }
+                            .graphicsLayer { alpha = controlOpacity }
                             .background(Color.Black.copy(alpha = 0.88f))
                             .padding(horizontal = 24.dp, vertical = 10.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -566,7 +561,8 @@ fun TvPlayerScreen(
                             TvPlayerControlButton(
                                 { openOverlay(TvPlayerOverlay.Content, contentMenuFocus) }, icon = Icons.Filled.MoreVert,
                                 contentDescription = stringResource(R.string.tv_player_content), focusRequester = contentMenuFocus,
-                                tint = Color.White, modifier = Modifier.focusProperties { canFocus = overlay == null },
+                                tint = Color.White, modifier = Modifier.onGloballyPositioned { menuAnchor = it.boundsInRoot() }
+                                    .focusProperties { canFocus = overlay == null },
                                 onFocused = { focusedTransport = contentMenuFocus },
                             )
                             TvPlayerControlButton(
@@ -611,7 +607,7 @@ fun TvPlayerScreen(
                 // the next song would treat its incoming lyrics as a manual browsing session.
                 BoxWithConstraints(Modifier.fillMaxSize().padding(horizontal = 56.dp, vertical = 32.dp)) {
                     val leftWidth = (maxWidth * 0.31f).coerceAtMost(264.dp)
-                    val coverSize = minOf(leftWidth, (maxHeight - 166.dp).coerceAtLeast(70.dp))
+                    val coverSize = minOf(leftWidth, 216.dp, (maxHeight - 222.dp).coerceAtLeast(64.dp))
                     Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(48.dp)) {
                         Column(
                             Modifier.width(leftWidth).align(Alignment.CenterVertically).verticalScroll(rememberScrollState()),
@@ -695,6 +691,11 @@ fun TvPlayerScreen(
                 }
             }
 
+            if (!full && controlOpacity < 1f && track != null && content == TvContent.Lyrics) {
+                Box(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - controlOpacity }) {
+                    TvQuietSplit(track, lyrics, position, duration)
+                }
+            }
             if (overlay != null) {
                 TvFullscreenPanel(
                     overlay = overlay ?: TvPlayerOverlay.Content,
@@ -706,7 +707,15 @@ fun TvPlayerScreen(
                     onContent = ::selectContent,
                     onQuality = ::applyQuality,
                     onCaptions = { setCaptionsOn(it); closeOverlay() },
-                    modifier = Modifier.align(Alignment.TopEnd),
+                    modifier = if (overlay == TvPlayerOverlay.Content) Modifier.layout { measurable, constraints ->
+                        val panel = measurable.measure(constraints.copy(minWidth = 0, minHeight = 0))
+                        val gap = 8.dp.roundToPx()
+                        val x = (menuAnchor.center.x.toInt() - panel.width / 2)
+                            .coerceIn(0, (constraints.maxWidth - panel.width).coerceAtLeast(0))
+                        val y = (menuAnchor.top.toInt() - gap - panel.height)
+                            .coerceIn(0, (constraints.maxHeight - panel.height).coerceAtLeast(0))
+                        layout(constraints.maxWidth, constraints.maxHeight) { panel.place(x, y) }
+                    } else Modifier.align(Alignment.TopEnd),
                     queue = {
                         TvPlayerQueue(
                             windows, index, videoQueue, guestId,
@@ -772,9 +781,10 @@ private fun Key.isTvNavigationKey(): Boolean = when (this) {
 }
 
 @Composable
-private fun TvPlayerTitle(title: String, artists: String, tint: Color = MaterialTheme.colorScheme.onSurface) {
-    Text(title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold,
-        maxLines = 2, overflow = TextOverflow.Ellipsis, color = tint)
+internal fun TvPlayerTitle(title: String, artists: String, tint: Color = MaterialTheme.colorScheme.onSurface) {
+    Text(title, modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE),
+        style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold,
+        maxLines = 1, color = tint)
     Text(artists, style = MaterialTheme.typography.bodyMedium, maxLines = 1,
         overflow = TextOverflow.Ellipsis, color = tint.copy(alpha = 0.8f))
 }
@@ -1002,7 +1012,8 @@ private fun TvFullscreenPanel(
     queue: @Composable () -> Unit,
 ) {
     Surface(
-        modifier = modifier.padding(20.dp).width(if (overlay == TvPlayerOverlay.Captions) 240.dp else 350.dp),
+        modifier = if (overlay == TvPlayerOverlay.Content) modifier.width(196.dp)
+            else modifier.padding(20.dp).width(if (overlay == TvPlayerOverlay.Captions) 240.dp else 350.dp),
         color = MaterialTheme.colorScheme.surface,
         shape = RoundedCornerShape(10.dp),
     ) {
@@ -1017,8 +1028,18 @@ private fun TvFullscreenPanel(
                 style = MaterialTheme.typography.titleMedium,
             )
             if (overlay == TvPlayerOverlay.Content) {
-                TvContentTabs(presentation, focus, null, onContent)
-                TvSecondaryButton(stringResource(R.string.close), onClick = onClose)
+                val choices = buildList {
+                    if (presentation.canChooseVideo) add(TvContent.Video to R.string.tv_video)
+                    if (presentation.hasLyrics) add(TvContent.Lyrics to R.string.lyrics)
+                    add(TvContent.Queue to R.string.queue)
+                }
+                choices.forEach { (choice, label) ->
+                    val selected = choice == presentation.content
+                    TvTab(stringResource(label), selected,
+                        if (selected) Modifier.fillMaxWidth().focusRequester(focus) else Modifier.fillMaxWidth()
+                    ) { onContent(choice) }
+                }
+                TvSecondaryButton(stringResource(R.string.close), Modifier.fillMaxWidth(), onClick = onClose)
             } else {
                 TvSecondaryButton(stringResource(R.string.close), Modifier.focusRequester(focus), onClick = onClose)
                 when (overlay) {

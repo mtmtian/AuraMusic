@@ -60,7 +60,7 @@ data class HomePage(
                 )
             }
 
-            private fun fromMusicTwoRowItemRenderer(renderer: MusicTwoRowItemRenderer): YTItem? {
+            fun fromMusicTwoRowItemRenderer(renderer: MusicTwoRowItemRenderer): YTItem? {
                 return when {
                     renderer.isSong -> {
                         val subtitleRuns = renderer.subtitle?.runs?.oddElements() ?: return null

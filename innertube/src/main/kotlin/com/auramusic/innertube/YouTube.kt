@@ -808,6 +808,13 @@ object YouTube {
         )
     }
 
+    // TV consumes mixed shelves and needs to distinguish an unknown response from an empty shelf.
+    suspend fun tvBrowse(browseId: String, continuation: String?, authenticated: Boolean): BrowseResponse =
+        innerTube.browse(
+            WEB_REMIX, browseId = browseId.takeIf { continuation == null },
+            continuation = continuation, setLogin = authenticated,
+        ).body<BrowseResponse>()
+
     suspend fun home(continuation: String? = null, params: String? = null): Result<HomePage> = runCatching {
         if (continuation != null) {
             return@runCatching homeContinuation(continuation).getOrThrow()

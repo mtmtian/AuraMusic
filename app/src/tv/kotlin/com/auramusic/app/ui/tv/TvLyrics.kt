@@ -9,6 +9,9 @@ import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.animation.core.tween
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -74,18 +77,17 @@ internal fun TvLyrics(
     // Recheck the current line when the transport reappears over the lower part of the screen.
     val viewportHeight by remember(state) { derivedStateOf { state.layoutInfo.viewportSize.height } }
     LaunchedEffect(state, active, viewportHeight) {
-        if (timed.isEmpty()) return@LaunchedEffect
+        if (timed.isEmpty() || viewportHeight <= 0) return@LaunchedEffect
         val target = active.coerceAtLeast(0)
-        val viewport = state.layoutInfo
-        val item = viewport.visibleItemsInfo.firstOrNull { it.index == target }
-        if (item == null) {
-            state.animateScrollToItem(target)
-        } else {
-            val viewportCenter = (viewport.viewportStartOffset + viewport.viewportEndOffset) / 2
-            val itemCenter = item.offset + item.size / 2
-            val delta = itemCenter - viewportCenter
-            if (kotlin.math.abs(delta) > 2) state.animateScrollBy(delta.toFloat())
+        withFrameNanos { }
+        if (state.layoutInfo.visibleItemsInfo.none { it.index == target }) {
+            // A seek may cross hundreds of lines. Measure the target before centering it.
+            state.scrollToItem(target)
         }
+        val viewport = state.layoutInfo
+        val item = viewport.visibleItemsInfo.firstOrNull { it.index == target } ?: return@LaunchedEffect
+        val delta = tvLyricOffset(item.offset, item.size, viewport.viewportStartOffset, viewport.viewportEndOffset)
+        if (kotlin.math.abs(delta) > 1) state.animateScrollBy(delta.toFloat(), tween(280))
     }
     val scrollModifier = if (lines.isNotEmpty() && timed.isEmpty() && tabsFocus != FocusRequester.Default) {
         Modifier.focusProperties { up = tabsFocus }.onPreviewKeyEvent { event ->
@@ -109,6 +111,9 @@ internal fun TvLyrics(
     LazyColumn(
         modifier.then(scrollModifier),
         state = state,
+        contentPadding = PaddingValues(vertical = with(LocalDensity.current) {
+            if (timed.isEmpty()) 0.dp else (viewportHeight / 2).toDp()
+        }),
         verticalArrangement = Arrangement.spacedBy(spacing),
     ) {
         itemsIndexed(lines) { index, line ->

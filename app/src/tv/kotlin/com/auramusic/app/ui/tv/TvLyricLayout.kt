@@ -21,3 +21,6 @@ internal fun tvLyricFitsViewport(offset: Int, height: Int, viewportStart: Int, v
     offset >= viewportStart &&
         // An oversized item can show as many of its wrapped rows as fit, starting at the top.
         offset + minOf(height, viewportEnd - viewportStart) <= viewportEnd
+
+internal fun tvLyricOffset(offset: Int, height: Int, start: Int, end: Int): Int =
+    offset - start - ((end - start - height).coerceAtLeast(0) / 2)

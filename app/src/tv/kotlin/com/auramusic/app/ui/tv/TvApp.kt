@@ -149,7 +149,7 @@ import com.auramusic.app.extensions.toMediaItem
 import com.auramusic.app.playback.PlayerConnection
 import com.auramusic.app.playback.queues.YouTubeQueue
 import com.auramusic.app.playback.queues.ListQueue
-import com.auramusic.app.viewmodels.HomeViewModel
+import androidx.compose.ui.draw.clipToBounds
 import com.auramusic.app.viewmodels.LibraryAlbumsViewModel
 import com.auramusic.app.viewmodels.LibraryArtistsViewModel
 import com.auramusic.app.viewmodels.LibraryPlaylistsViewModel
@@ -257,10 +257,6 @@ enum class TvSection(val label: Int) {
     val showMiniPlayer = currentSong != null || currentMediaMetadata != null ||
         guestVideoPlaying == true
      var showExitDialog by remember { mutableStateOf(false) }
-    // When the player screen is fullscreen the top bar is hidden entirely so
-    // video/lyrics reach every edge of the display.
-    var playerFullscreen by remember { mutableStateOf(false) }
-    var playerVideoVisible by remember { mutableStateOf(false) }
     val browseVideoQueue = if (guestVideoPlaying) videoUiState.tvQueue() else emptyList()
     val browseAudioQueue = if (guestVideoPlaying) emptyList() else windows
     val hasQueue = browseVideoQueue.isNotEmpty() || browseAudioQueue.isNotEmpty()
@@ -364,140 +360,43 @@ enum class TvSection(val label: Int) {
           )
       }
 
-      // Keep screen on when "Do not sleep" is enabled — must stay on across ALL
-      // TV screens (home, search, detail...), not only while playing. Otherwise the
-      // Android TV home tiles / Dream reappear after inactivity on non-player screens.
-      val (keepScreenOnPref, _) = rememberPreference(com.auramusic.app.constants.KeepScreenOn, false)
-      DisposableEffect(keepScreenOnPref) {
-          val activity = view.context as? android.app.Activity
-          val window = activity?.window
-          if (keepScreenOnPref) {
-              window?.addFlags(
-                  android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON or
-                  android.view.WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON or
-                  android.view.WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED
-              )
-              view.keepScreenOn = true
-              // Disable TV screensaver while music is playing
-              try {
-                  val uiModeManager = activity?.getSystemService(android.content.Context.UI_MODE_SERVICE) as? android.app.UiModeManager
-                  uiModeManager?.disableCarMode(0)
-              } catch (_: Exception) {}
-          } else {
-              window?.clearFlags(
-                  android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON or
-                  android.view.WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON or
-                  android.view.WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED
-              )
-              view.keepScreenOn = false
-          }
-           onDispose {
-               window?.clearFlags(
-                   android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON or
-                   android.view.WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON or
-                   android.view.WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED
-               )
-               view.keepScreenOn = false
-           }
-      }
-
-      // TV screensaver: show a dimmed now-playing overlay after a period of idle input.
-      var isScreensaverActive by remember { mutableStateOf(false) }
-      // The dimming, which is the other half of going quiet: the screen is still
-      // there, just quieter, and any key brings it back. Separate from the
-      // screensaver because that one replaces what is on screen with what is
-      // playing, and this must not - whatever the listener was looking at is
-      // still what they left, a little further away.
-      var isDimmed by remember { mutableStateOf(false) }
-      val lastInteraction = remember { mutableStateOf(System.currentTimeMillis()) }
-      val idleTimeoutMs = 120_000L
-      // How long the room is left alone before the screen is turned down, and whether
-      // it happens at all. Both are the listener's to choose: the useful number is
-      // whatever room the television is in, and a room that does not want it dimmed
-      // at all should not have to wait the timer out to say so.
-      val (dimOnIdlePref, _) = rememberPreference(
-          com.auramusic.app.constants.TvDimOnIdleKey,
-          defaultValue = true,
-      )
-      val (dimIdleSecondsPref, _) = rememberPreference(
-          com.auramusic.app.constants.TvDimIdleSecondsKey,
-          defaultValue = 60,
-      )
-      val dimIdleTimeoutMs = (dimIdleSecondsPref.coerceIn(15, 600) * 1000L)
-      val (dimAmountPref, _) = rememberPreference(
-          com.auramusic.app.constants.TvDimAmountKey,
-          defaultValue = 62,
-      )
-      val resetIdle: () -> Unit = {
-          lastInteraction.value = System.currentTimeMillis()
-          if (isScreensaverActive) isScreensaverActive = false
-          isDimmed = false
-      }
-       LaunchedEffect(isPlayingState, dimOnIdlePref, dimIdleTimeoutMs) {
-          while (true) {
-              delay(1000)
-              // A matching MV may be attached to an audio track whose metadata never changes.
-              if ((playerVideoVisible || playerFullscreen) && isPlayingState.value) {
-                  isDimmed = false
-                  isScreensaverActive = false
-                  lastInteraction.value = System.currentTimeMillis()
-                  continue
-              }
-              val idleFor = System.currentTimeMillis() - lastInteraction.value
-              if (dimOnIdlePref && !isDimmed && !isScreensaverActive && idleFor > dimIdleTimeoutMs) {
-                  isDimmed = true
-              }
-              val hasSong = currentSong != null || currentMediaMetadata != null
-              val isVideoSong = currentMediaMetadata?.isVideoSong == true
-              if (hasSong && !isVideoSong && !playerVideoVisible && !isScreensaverActive &&
-                  System.currentTimeMillis() - lastInteraction.value > idleTimeoutMs
-              ) {
-                  isScreensaverActive = true
-              }
+      val playbackState by playerConnection?.playbackState?.collectAsState()
+          ?: remember { mutableStateOf(androidx.media3.common.Player.STATE_IDLE) }
+      val playing = if (guestVideoPlaying) videoUiState.isPlaying else
+          isPlayingState.value && playbackState != androidx.media3.common.Player.STATE_IDLE
+      val resumed = TvPlaybackWindow(playing)
+      val idleEligible = resumed && playing && !guestVideoPlaying && currentMediaMetadata != null &&
+          !navigator.hasDetail && sectionState.value in listOf(TvSection.HOME, TvSection.LIBRARY) &&
+          !browseQueueOpen && !showExitDialog && !showUpdateDialog && !keyboardVisible &&
+          navigator.closePanel == null && windowInfo.isWindowFocused
+      var interaction by remember { mutableStateOf(0L) }
+      var idleSplit by remember { mutableStateOf(false) }
+      var wakeKey by remember { mutableStateOf<Key?>(null) }
+      LaunchedEffect(idleEligible, interaction, sectionState.value) {
+          idleSplit = false
+          if (idleEligible) {
+              kotlinx.coroutines.delay(TV_BROWSE_IDLE_MS)
+              idleSplit = true
           }
       }
-
-      val screensaverView = LocalView.current
-      val screensaverContext = LocalContext.current
-      // Keep screen on while in-app screensaver is visible to prevent the
-      // Android TV Dream / home tiles from appearing over our dimmed overlay.
-      // Use both window flag and view.keepScreenOn for robustness on Android TV.
-      DisposableEffect(isScreensaverActive) {
-          val activity = screensaverContext as? android.app.Activity
-          val window = activity?.window
-          if (isScreensaverActive) {
-              window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-              screensaverView.keepScreenOn = true
-          }
-          onDispose {
-              if (!keepScreenOnPref) {
-                  window?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-                  screensaverView.keepScreenOn = false
-              }
-          }
-      }
+      BackHandler(idleSplit) { idleSplit = false; interaction++ }
 
       // Handle keyboard shortcuts for TV remote
       val onPreviewKeyEvent: (androidx.compose.ui.input.key.KeyEvent) -> Boolean = { event ->
-          if (event.type == KeyEventType.KeyDown) {
+          if (event.key == wakeKey) {
+              if (event.type == KeyEventType.KeyUp) wakeKey = null
+              true
+          } else if (event.type == KeyEventType.KeyDown) {
               when (event.key) {
                   Key.DirectionUp, Key.DirectionDown, Key.DirectionLeft, Key.DirectionRight,
                   Key.DirectionCenter, Key.Enter -> focusVisit.noteInput()
               }
-              if (isDimmed) {
-                  // Any key at all lifts the dim, including one that goes nowhere
-                  // else: the point is that the listener moved, not that they moved
-                  // to something in particular.
-                  isDimmed = false
-              }
-              if (isScreensaverActive) {
-                  // Any key press dismisses the screensaver and resumes where the
-                  // user left off (focus is preserved underneath the overlay).
-                  isScreensaverActive = false
-                  lastInteraction.value = System.currentTimeMillis()
+              interaction++
+              if (idleSplit) {
+                  idleSplit = false
+                  wakeKey = event.key
                   true
               } else {
-                  resetIdle()
                   when (event.key) {
                  Key.VolumeUp -> {
                      playerConnection?.player?.let { player ->
@@ -521,7 +420,9 @@ enum class TvSection(val label: Int) {
              }
         }
 
+       val catalog = rememberTvCatalog()
        CompositionLocalProvider(
+           LocalTvCatalog provides catalog,
            LocalTvNavigator provides navigator,
            LocalTvFocusVisit provides focusVisit,
        ) {
@@ -540,7 +441,6 @@ enum class TvSection(val label: Int) {
 
                   // Set up focus for content screens - focus content when section changes
                    LaunchedEffect(focusVisit) {
-                       if (currentDestination !is TvDestination.Player) playerFullscreen = false
                        if (currentDestination != TvDestination.Player && returnToMini && showMiniPlayer) {
                            focusVisit.noteInput()
                            androidx.compose.runtime.withFrameNanos { }
@@ -564,14 +464,7 @@ enum class TvSection(val label: Int) {
                  Box(modifier = Modifier.fillMaxSize()) {
                      pageState.SaveableStateProvider("${sectionState.value.name}:$currentDestination") {
                      when (currentDestination) {
-                         is TvDestination.Player -> TvPlayerScreen(
-                             playerConnection = playerConnection,
-                             onFullscreenVisibilityChange = { playerFullscreen = it },
-                             onVideoVisibilityChange = {
-                                 playerVideoVisible = it
-                                 if (it) isScreensaverActive = false
-                             },
-                         )
+                         is TvDestination.Player -> TvPlayerScreen(playerConnection)
                          else -> {
                              if (!navigator.hasDetail) when (sectionState.value) {
                                  TvSection.HOME -> TvHomeScreen(
@@ -721,7 +614,13 @@ enum class TvSection(val label: Int) {
                              returnToMini = true
                              navigator.navigate(TvDestination.Player)
                          },
-                         onTogglePlaying = { playerConnection?.togglePlayPause() },
+                         onTogglePlaying = {
+                             playerConnection?.togglePlayPause()
+                             if (!playing && playerConnection != null) {
+                                 returnToMini = true
+                                 navigator.navigate(TvDestination.Player)
+                             }
+                         },
                          onOpenQueue = { browseQueueOpen = true },
                          onSectionSelect = { section ->
                              navigator.selectTopLevel(TvDestination.Home)
@@ -746,44 +645,13 @@ enum class TvSection(val label: Int) {
                      }
                  }
 
-                  // TV screensaver overlay (now-playing + album art, dimmed).
-                  // Dismissed by any key press via the root onPreviewKeyEvent above,
-                  // which preserves the underlying focus/position.
-                  if (isScreensaverActive) {
-                      TvScreensaver(
-                          playerConnection = playerConnection,
-                          onDismiss = { isScreensaverActive = false },
-                      )
-                  }
-
-                  // The dim, over the whole app and over the screensaver as well.
-                  // Drawn last so nothing in the app sits on top of it, and given
-                  // no focus of its own so the key that lifts it reaches the root
-                  // handler rather than being swallowed here.
-                  androidx.compose.animation.AnimatedVisibility(
-                      visible = isDimmed,
-                      enter = androidx.compose.animation.fadeIn(
-                          animationSpec = androidx.compose.animation.core.tween(1200),
-                      ),
-                      exit = androidx.compose.animation.fadeOut(
-                          animationSpec = androidx.compose.animation.core.tween(250),
-                      ),
-                  ) {
-                      Box(
-                          modifier = Modifier
-                              .fillMaxSize()
-                              // Enough to take the glare off a room, not enough to
-                              // lose the screen: a shelf is still readable, a video
-                              // still visible, so this is a dimmer and not a blank.
-                              .background(Color.Black.copy(alpha = dimAmountPref.coerceIn(0, 100) / 100f)),
-                      )
+                  if (idleEligible && idleSplit && playerConnection != null) {
+                      currentMediaMetadata?.let { TvIdlePlayer(playerConnection, it) }
                   }
               }
          }
      }
  }
-
-
 
 @Composable
 private fun TvTopBar(
@@ -978,38 +846,22 @@ fun TvHomeScreen(
     // `context` here is the navigator's own function, so the screen's context is
     // taken under a name that does not shadow it.
     val tvContext = LocalContext.current
-    val viewModel: HomeViewModel = hiltViewModel()
-    val quickPicks = viewModel.quickPicks.collectAsState().value
-    val forgottenFavorites = viewModel.forgottenFavorites.collectAsState().value
-    val keepListening = viewModel.keepListening.collectAsState().value
-    val similarRecommendations = viewModel.similarRecommendations.collectAsState().value
-    val accountPlaylists = viewModel.accountPlaylists.collectAsState().value
-    val homePage = viewModel.homePage.collectAsState().value
-    val explorePage = viewModel.explorePage.collectAsState().value
-    val pinnedSpeedDialItems = viewModel.pinnedSpeedDialItems.collectAsState().value
-    val communityPlaylists = viewModel.communityPlaylists.collectAsState().value
-    val isRefreshing = viewModel.isRefreshing.collectAsState().value
-    val isLoading = viewModel.isLoading.collectAsState().value
+    val catalog = LocalTvCatalog.current ?: return
+    val feed = catalog[TvFeed.Home]
+    LaunchedEffect(catalog) { catalog.load(TvFeed.Home) }
+    val isLoading = !feed.loaded && !feed.failed
+    val local: LibrarySongsViewModel = hiltViewModel()
+    val localSongs by local.allSongs.collectAsState()
+    val songs = if (feed.loaded || feed.failed) localSongs else emptyList()
     val nowPlaying by playerConnection?.mediaMetadata?.collectAsState() ?: remember { mutableStateOf(null) }
     val homeFocus = focusRequester ?: remember { FocusRequester() }
     val visit = LocalTvFocusVisit.current
-    val homeListState = rememberLazyListState()
-    val sections = homePage?.sections.orEmpty().filter { it.items.isNotEmpty() }
-    val youtubeShelves = tvFocusKeys("youtube-home", sections.map { it.title }).map { it.lazyKey }
-    val similarShelves = tvFocusKeys("similar", similarRecommendations.orEmpty().map { it.title.id }).map { it.lazyKey }
-    val shelves = buildList {
-        if (isRefreshing) add("refresh")
-        if (pinnedSpeedDialItems.isNotEmpty()) add("speed_dial")
-        if (!quickPicks.isNullOrEmpty()) add("quick_picks")
-        if (!forgottenFavorites.isNullOrEmpty()) add("forgotten_favorites")
-        if (!keepListening.isNullOrEmpty()) add("keep_listening")
-        addAll(similarShelves)
-        if (!accountPlaylists.isNullOrEmpty()) add("account_playlists")
-        addAll(youtubeShelves)
-        if (!communityPlaylists.isNullOrEmpty()) add("community_playlists")
-    }
-    restoreTvShelfPosition(shelves, homeListState, ready = !isLoading && !isRefreshing)
-    val hasCards = shelves.any { it != "refresh" }
+    val homeListState = key(catalog) { rememberLazyListState() }
+    val sections = feed.rows
+    val youtubeShelves = tvFocusKeys("youtube-home", sections.map { it.source }).map { it.lazyKey }
+    val shelves = youtubeShelves + if (songs.isEmpty()) emptyList() else listOf("device")
+    restoreTvShelfPosition(shelves, homeListState, ready = !isLoading)
+    val hasCards = shelves.isNotEmpty()
     val windowFocused = LocalWindowInfo.current.isWindowFocused &&
         LocalInputModeManager.current.inputMode == InputMode.Keyboard
     var initialCardFocused by remember(visit) { mutableStateOf(false) }
@@ -1034,19 +886,9 @@ fun TvHomeScreen(
     var focusedItemIndex by remember { mutableStateOf(-1) }
 
     // Spotify-style focused detail panel state
-    var focusedItem by remember { mutableStateOf<FocusedItemInfo?>(null) }
+    var focusedItem by remember(catalog) { mutableStateOf<FocusedItemInfo?>(null) }
 
-    val firstHomeFocusIndex = when {
-        pinnedSpeedDialItems.isNotEmpty() -> 1
-        !quickPicks.isNullOrEmpty() -> 2
-        !forgottenFavorites.isNullOrEmpty() -> 3
-        !keepListening.isNullOrEmpty() -> 4
-        !similarRecommendations.isNullOrEmpty() -> 5
-        !accountPlaylists.isNullOrEmpty() -> 5 + (similarRecommendations?.size ?: 0)
-        homePage?.sections?.any { it.items.isNotEmpty() } == true -> 6 + (similarRecommendations?.size ?: 0)
-        !communityPlaylists.isNullOrEmpty() -> 7 + (similarRecommendations?.size ?: 0) + homePage?.sections.orEmpty().count { it.items.isNotEmpty() }
-        else -> -1
-    }
+    val firstHomeFocusIndex = 0
 
     LaunchedEffect(focusedItem?.artistId) {
         val artist = focusedItem?.takeIf { it.type == "Artist" && !it.artistId.isNullOrBlank() }
@@ -1066,19 +908,12 @@ fun TvHomeScreen(
         }
     }
 
-    LaunchedEffect(homeListState, homePage?.continuation) {
+    LaunchedEffect(homeListState, catalog, feed.next, feed.failed) {
+        if (feed.next == null || feed.failed) return@LaunchedEffect
         snapshotFlow {
-            val lastVisibleIndex = homeListState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
-            val totalItems = homeListState.layoutInfo.totalItemsCount
-            lastVisibleIndex >= totalItems - 3
-        }
-            .distinctUntilChanged()
-            .collect { nearBottom ->
-                val continuation = homePage?.continuation
-                if (nearBottom && continuation != null) {
-                    viewModel.loadMoreYouTubeItems(continuation)
-                }
-            }
+            (homeListState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) >= sections.size - 3
+        }.first { it }
+        catalog.load(TvFeed.Home, more = true)
     }
 
     Box(Modifier.fillMaxSize()) {
@@ -1111,239 +946,33 @@ fun TvHomeScreen(
             contentPadding = PaddingValues(start = 36.dp, end = 36.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-         // Refresh indicator
-         if (isRefreshing) {
-             item(key = "refresh") {
-                Text(
-                    text = "Syncing…",
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.primary,
+        sections.forEachIndexed { index, section ->
+            val id = youtubeShelves[index]
+            item(key = id) {
+                YouTubeSectionRow(
+                    title = section.title, focusSection = id, items = section.items,
+                    playerConnection = playerConnection, onItemFocused = { focusedItem = it },
+                    onYTItemClick = { handleYTSearchItemClick(tvContext, it, playerConnection, navigator) },
+                    modifier = Modifier.onFocusChanged { if (it.hasFocus) focusedItemIndex = index },
                 )
             }
         }
-
-        // Speed Dial Section
-        pinnedSpeedDialItems.takeIf { it.isNotEmpty() }?.let { speedDialItems ->
-           item(key = "speed_dial") {
-                YouTubeSectionRow(
-                    title = stringResource(R.string.speed_dial),
-                    focusSection = "speed_dial",
-                    items = speedDialItems.take(6).map { it.toYTItem() },
-                    playerConnection = playerConnection,
-                    onItemFocused = { focusedItem = it },
-                    onYTItemClick = { item: YTItem ->
-                       when (item) {
-                           is SongItem -> TvPlayback.playVideoOrSong(playerConnection, navigator, item)
-                           is AlbumItem -> {
-                               val browseId = item.browseId
-                               if (browseId != null) {
-                                   navigator.navigate(TvDestination.Album(browseId))
-                               } else {
-                                   playerConnection?.playQueue(YouTubeQueue(WatchEndpoint(playlistId = item.playlistId)))
-                               }
-                           }
-                           is ArtistItem -> item.id?.let { navigator.navigate(TvDestination.Artist(it)) }
-                           is PlaylistItem -> navigator.navigate(TvDestination.Playlist(item.id))
-                           is EpisodeItem -> TvPlayback.playYtItem(tvContext, playerConnection, navigator, item)
-                           is PodcastItem -> item.id?.let { navigator.navigate(TvDestination.Playlist(it)) }
-                           else -> {}
-                       }
-                   },
-                   modifier = Modifier.onFocusChanged { state ->
-                       if (state.hasFocus) focusedItemIndex = 1
-                   }
-               )
-           }
-        }
-
-           if (!quickPicks.isNullOrEmpty()) {
-               item(key = "quick_picks") {
-                    SongRow(
-                        title = stringResource(R.string.quick_picks),
-                        focusSection = "quick_picks",
-                        songs = quickPicks!!,
-                        onSongClick = { song: Song -> TvPlayback.playLibrarySong(playerConnection, navigator, song) },
-                        onItemFocused = { focusedItem = it },
-                        modifier = Modifier.onFocusChanged { state ->
-                            if (state.hasFocus) focusedItemIndex = 2
-                        }
-                    )
-               }
-           }
-
-           if (!forgottenFavorites.isNullOrEmpty()) {
-               item(key = "forgotten_favorites") {
-                    SongRow(
-                        title = stringResource(R.string.forgotten_favorites),
-                        focusSection = "forgotten_favorites",
-                        songs = forgottenFavorites!!,
-                        onSongClick = { song: Song -> TvPlayback.playLibrarySong(playerConnection, navigator, song) },
-                        onItemFocused = { focusedItem = it },
-                        modifier = Modifier.onFocusChanged { state ->
-                            if (state.hasFocus) focusedItemIndex = 3
-                        }
-                    )
-               }
-            }
-
-           if (!keepListening.isNullOrEmpty()) {
-               item(key = "keep_listening") {
-                   LocalItemRow(
-                        title = stringResource(R.string.keep_listening),
-                        focusSection = "keep_listening",
-                        localItems = keepListening!!,
-                        playerConnection = playerConnection,
-                        onItemFocused = { focusedItem = it },
-                        modifier = Modifier.onFocusChanged { state ->
-                           if (state.hasFocus) focusedItemIndex = 4
-                       }
-                   )
-               }
-           }
-
-
-             // Similar recommendations
-            similarRecommendations?.takeIf { it.isNotEmpty() }?.let { recommendations ->
-                recommendations.forEachIndexed { recIndex, recommendation ->
-                    val titleName = when (recommendation.title) {
-                        is com.auramusic.app.db.entities.Artist -> recommendation.title.artist.name
-                        is com.auramusic.app.db.entities.Album -> recommendation.title.album.title
-                        is com.auramusic.app.db.entities.Playlist -> recommendation.title.playlist.name
-                        is com.auramusic.app.db.entities.Song -> recommendation.title.song.title
-                        else -> recommendation.title.toString()
-                    }
-                    item(key = similarShelves[recIndex]) {
-                        YouTubeSectionRow(
-                            title = "Similar to $titleName",
-                            focusSection = similarShelves[recIndex],
-                            items = recommendation.items,
-                            playerConnection = playerConnection,
-                            onItemFocused = { focusedItem = it },
-                            onYTItemClick = { item: YTItem ->
-                                when (item) {
-                                    is SongItem -> {
-                                        playerConnection?.playQueue(YouTubeQueue(WatchEndpoint(videoId = item.id)))
-                                    }
-                                    is AlbumItem -> {
-                                        val browseId = item.browseId
-                                        if (browseId != null) {
-                                            navigator.navigate(TvDestination.Album(browseId))
-                                        } else {
-                                            playerConnection?.playQueue(YouTubeQueue(WatchEndpoint(playlistId = item.playlistId)))
-                                        }
-                                    }
-                                    is ArtistItem -> {
-                                        item.id?.let { artistId ->
-                                            navigator.navigate(TvDestination.Artist(artistId))
-                                        }
-                                    }
-                                    is PlaylistItem -> {
-                                        navigator.navigate(TvDestination.Playlist(item.id))
-                                    }
-                                    is EpisodeItem -> {
-                                        playerConnection?.playQueue(YouTubeQueue(WatchEndpoint(videoId = item.id)))
-                                    }
-                                    is PodcastItem -> {
-                                        item.id?.let { podcastId ->
-                                            navigator.navigate(TvDestination.Playlist(podcastId))
-                                        }
-                                    }
-                                    else -> {}
-                                }
-                            },
-                            modifier = Modifier.onFocusChanged { state ->
-                                // Calculate dynamic index based on preceding items
-                                val baseIndex = 5 // hero(0) + speed_dial(1) + quick_picks(2) + forgotten(3) + keep_listening(4)
-                                if (state.hasFocus) focusedItemIndex = baseIndex + recIndex
-                            }
-                        )
+        if (songs.isNotEmpty()) item(key = "device") {
+            Column(Modifier.onFocusChanged { if (it.hasFocus) focusedItemIndex = sections.size }) {
+                Text("On this device", style = MaterialTheme.typography.titleMedium)
+                TvShelf("device", songs.take(20), { it.id }) { song, modifier ->
+                    TvMediaTile(song.title, song.artists.joinToString(", ") { it.name }, song.thumbnailUrl,
+                        modifier, current = song.id == nowPlaying?.id, onFocused = { focusedItem = null }) {
+                        TvPlayback.playLibrarySong(playerConnection, navigator, song)
                     }
                 }
             }
-
-        // Account playlists
-        accountPlaylists?.takeIf { it.isNotEmpty() }?.let { playlists ->
-            item(key = "account_playlists") {
-                YouTubeSectionRow(
-                    title = stringResource(R.string.your_youtube_playlists),
-                    focusSection = "account_playlists",
-                    items = playlists.take(10),
-                    playerConnection = playerConnection,
-                    onItemFocused = { focusedItem = it },
-                    onYTItemClick = { item: YTItem ->
-                        when (item) {
-                            is PlaylistItem -> {
-                                navigator.navigate(TvDestination.Playlist(item.id))
-                            }
-                            else -> {}
-                        }
-                    },
-                    modifier = Modifier.onFocusChanged { state ->
-                        val baseIndex = 5 + (similarRecommendations?.size ?: 0)
-                        if (state.hasFocus) focusedItemIndex = baseIndex
-                    }
-                )
+        }
+        if (hasCards && feed.failed) item(key = "retry") {
+            TvSecondaryButton(stringResource(R.string.retry)) {
+                catalog.load(TvFeed.Home, more = feed.next != null, refresh = true)
             }
         }
-
-        // Display home page sections from YouTube
-        sections.forEachIndexed { sectionIndex, section ->
-            if (section.items.isNotEmpty()) {
-                item(key = youtubeShelves[sectionIndex]) {
-                    val sectionTitle = section.title
-                    YouTubeSectionRow(
-                        title = sectionTitle,
-                        focusSection = youtubeShelves[sectionIndex],
-                        items = section.items,
-                        playerConnection = playerConnection,
-                        onItemFocused = { focusedItem = it },
-                        onYTItemClick = { item: YTItem ->
-                            when (item) {
-                                is SongItem -> TvPlayback.playVideoOrSong(playerConnection, navigator, item)
-                                is AlbumItem -> {
-                                    val browseId = item.browseId
-                                    if (browseId != null) {
-                                        navigator.navigate(TvDestination.Album(browseId))
-                                    } else {
-                                        playerConnection?.playQueue(YouTubeQueue(WatchEndpoint(playlistId = item.playlistId)))
-                                    }
-                                }
-                                is ArtistItem -> item.id?.let { navigator.navigate(TvDestination.Artist(it)) }
-                                is PlaylistItem -> navigator.navigate(TvDestination.Playlist(item.id))
-                                is EpisodeItem -> TvPlayback.playYtItem(tvContext, playerConnection, navigator, item)
-                                is PodcastItem -> item.id?.let { navigator.navigate(TvDestination.Playlist(it)) }
-                                else -> {}
-                            }
-                        },
-                        modifier = Modifier.onFocusChanged { state ->
-                            val baseIndex = 5 + (similarRecommendations?.size ?: 0) + 1 + sectionIndex
-                            if (state.hasFocus) focusedItemIndex = baseIndex
-                        }
-                    )
-                }
-            }
-        }
-
-        // Community Playlists
-        communityPlaylists?.takeIf { it.isNotEmpty() }?.let { playlists ->
-            item(key = "community_playlists") {
-                YouTubeSectionRow(
-                    title = stringResource(R.string.filter_community_playlists),
-                    focusSection = "community_playlists",
-                    items = communityPlaylists.map { it.playlist },
-                    playerConnection = playerConnection,
-                    onItemFocused = { focusedItem = it },
-                    onYTItemClick = { item: YTItem ->
-                        when (item) {
-                            is PlaylistItem -> navigator.navigate(TvDestination.Playlist(item.id))
-                            is SongItem -> TvPlayback.playVideoOrSong(playerConnection, navigator, item)
-                            else -> {}
-                        }
-                    },
-                )
-            }
-        }
-
         if (!hasCards) {
             item {
                 when {
@@ -1362,7 +991,7 @@ fun TvHomeScreen(
                         )
                     }
                     else -> {
-                        TvErrorScreen(stringResource(R.string.tv_home_unavailable), onRetry = viewModel::refresh)
+                        TvErrorScreen(stringResource(R.string.tv_home_unavailable), onRetry = { catalog.load(TvFeed.Home, refresh = true) })
                     }
                 }
             }
@@ -1537,56 +1166,43 @@ fun TvLibraryScreen(
     val albums by albumsViewModel.allAlbums.collectAsState()
     val playlists by playlistsViewModel.allPlaylists.collectAsState()
 
-    val (innerTubeCookie, _) = rememberPreference(
-        com.auramusic.app.constants.InnerTubeCookieKey,
-        "",
-    )
-    val (innerTubeOAuthToken, _) = rememberPreference(
-        com.auramusic.app.constants.InnerTubeOAuthTokenKey,
-        "",
-    )
-    val isLoggedIn = remember(innerTubeCookie, innerTubeOAuthToken) {
-        "SAPISID" in com.auramusic.innertube.utils.parseCookieString(innerTubeCookie) ||
-            innerTubeOAuthToken.isNotBlank()
-    }
-
-    // When the user is signed in, kick off a one-shot sync of their YouTube
-    // Music library so liked songs / albums / playlists / subscribed artists
-    // appear here without needing to open the mobile app first.
-    LaunchedEffect(isLoggedIn) {
-        if (isLoggedIn) {
-            runCatching {
-                songsViewModel.syncLikedSongs()
-                albumsViewModel.sync()
-                artistsViewModel.sync()
-                playlistsViewModel.sync()
-            }
-        }
-    }
-
+    val catalog = LocalTvCatalog.current ?: return
     val tabs = listOf(R.string.liked_songs, R.string.playlists, R.string.artists, R.string.albums)
     var tab by rememberSaveable { mutableStateOf(0) }
-    val listState = rememberLazyListState()
-    val visit = LocalTvFocusVisit.current
-    val entries: List<LocalItem> = when (tab) {
-        0 -> songs
-        1 -> playlists
-        2 -> artists
+    val feed = listOf(TvFeed.Likes, TvFeed.Playlists, TvFeed.Artists, TvFeed.Albums)[tab]
+    val state = rememberTvLibraryFeed(feed)
+    val enabled = catalog.session.authenticated(feed)
+    val remote = remember(state.rows) { state.rows.flatMap { it.items }.distinctBy { it.id } }
+    val local: List<LocalItem> = when (feed) {
+        TvFeed.Likes -> songs
+        TvFeed.Playlists -> playlists
+        TvFeed.Artists -> artists
         else -> albums
     }
-    val groups = entries.chunked(if (tab == 0) 2 else 6)
-    val rowSections = groups.indices.map { "library-$tab-$it" }
+    val entries: List<Any> = if (remote.isEmpty()) local else remote
+    val columns = if (tab == 0) 2 else 6
+    val groups = entries.chunked(columns)
+    val visit = LocalTvFocusVisit.current
+    val listState = key(tab) { rememberLazyListState() }
+    val section = "library-$tab"
+    val keys = remember(section, entries) {
+        tvFocusKeys(section, entries.map {
+            if (it is YTItem) "yt:${it.id}" else "local:${(it as LocalItem).id}"
+        })
+    }
     val current by playerConnection?.mediaMetadata?.collectAsState() ?: remember { mutableStateOf(null) }
-    restoreTvShelfPosition(rowSections, listState, ready = true)
+    restoreTvFocusGroup(section, keys, listState, columns = columns,
+        ready = !enabled || state.failed || (state.loaded && state.next == null))
     val tabFocus = focusRequester ?: remember { FocusRequester() }
 
     fun playLiked(shuffle: Boolean) {
-        val tracks = if (shuffle) songs.shuffled() else songs
-        if (tracks.isNotEmpty()) playerConnection?.playQueue(
-            com.auramusic.app.playback.queues.ListQueue(
-                title = tvContext.getString(R.string.liked_songs), items = tracks.map { it.toMediaMetadata().toMediaItem() },
-            ),
-        )
+        val tracks = if (remote.isEmpty()) songs.map { it.toMediaItem() }
+            else remote.filterIsInstance<SongItem>().map { it.toMediaItem() }
+        if (tracks.isEmpty() || playerConnection == null) return
+        playerConnection.playQueue(ListQueue(
+            title = tvContext.getString(R.string.liked_songs), items = if (shuffle) tracks.shuffled() else tracks,
+        ))
+        navigator.navigate(TvDestination.Player)
     }
 
     Column(
@@ -1611,35 +1227,57 @@ fun TvLibraryScreen(
                     if (tab != index) {
                         visit?.cancel()
                         tab = index
-                        tabFocus.requestFocus()
+                        // The clicked tab already owns focus. The requester still points at the old tab.
                     }
                 }
             }
         }
-        if (entries.isEmpty()) {
-            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                TvEmptyState(stringResource(R.string.tv_library_empty))
-                if (!isLoggedIn) TvPrimaryButton(stringResource(R.string.login)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            when {
+                !catalog.session.signedIn -> TvPrimaryButton(stringResource(R.string.login)) {
                     navigator.navigate(TvDestination.AccountSettings)
                 }
+                !enabled -> Text("YouTube Music sync is off")
+                state.failed -> {
+                    Text(stringResource(R.string.error_loading))
+                    TvSecondaryButton(stringResource(R.string.retry)) {
+                        catalog.load(feed, more = state.next != null, refresh = true)
+                    }
+                }
+                !state.loaded || state.loading || state.next != null -> Text(stringResource(R.string.tv_loading))
+                remote.isEmpty() -> Text(stringResource(R.string.tv_library_empty))
             }
-        } else {
+            if (remote.isEmpty() && local.isNotEmpty()) Text("On this device")
+        }
+        if (entries.isNotEmpty()) {
             if (tab == 0) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 TvPrimaryButton(stringResource(R.string.play_all)) { playLiked(false) }
                 TvSecondaryButton(stringResource(R.string.shuffle)) { playLiked(true) }
             }
             key(tab) {
                 LazyColumn(state = listState, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    itemsIndexed(groups, key = { index, _ -> rowSections[index] }) { index, group ->
-                        TvShelf(rowSections[index], group, { it.id }, Modifier.fillMaxWidth()) { item, modifier ->
-                            if (item is Song) {
-                                TvTrackRow(
-                                    item.title, item.artists.joinToString(", ") { it.name }, item.thumbnailUrl,
-                                    item.song.duration.takeIf { it > 0 }?.let { makeTimeString(it * 1000L) },
-                                    item.id == current?.id, modifier.width(408.dp),
-                                ) { handleSearchItemClick(item, playerConnection, navigator) }
-                            } else {
-                                TvSearchLibraryTile(item, modifier) { handleSearchItemClick(item, playerConnection, navigator) }
+                    itemsIndexed(groups, key = { index, _ -> keys[index * columns].lazyKey }) { index, group ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            group.forEachIndexed { col, item ->
+                                val ordinal = index * columns + col
+                                val modifier = Modifier.tvFocusItem(keys[ordinal], ordinal)
+                                if (item is SongItem) {
+                                    TvTrackRow(item.title, item.tvSubtitle, item.thumbnail, item.tvMetadata,
+                                        item.id == current?.id, modifier.width(408.dp)) {
+                                        TvPlayback.playVideoOrSong(playerConnection, navigator, item)
+                                    }
+                                } else if (item is YTItem) {
+                                    YouTubeMediaCard(item, { handleYTSearchItemClick(tvContext, item, playerConnection, navigator) },
+                                        modifier = modifier)
+                                } else if (item is Song) {
+                                    TvTrackRow(
+                                        item.title, item.artists.joinToString(", ") { it.name }, item.thumbnailUrl,
+                                        item.song.duration.takeIf { it > 0 }?.let { makeTimeString(it * 1000L) },
+                                        item.id == current?.id, modifier.width(408.dp),
+                                    ) { handleSearchItemClick(item, playerConnection, navigator) }
+                                } else if (item is LocalItem) {
+                                    TvSearchLibraryTile(item, modifier) { handleSearchItemClick(item, playerConnection, navigator) }
+                                }
                             }
                         }
                     }
@@ -1839,7 +1477,7 @@ fun TvSearchScreen(
     LazyColumn(
         state = searchListState,
         modifier = Modifier
-            .fillMaxSize().padding(top = TvSpacing.barHeight)
+            .fillMaxSize().padding(top = TvSpacing.barHeight).clipToBounds()
             .onPreviewKeyEvent { event ->
                 if (event.type == KeyEventType.KeyDown && event.key == Key.DirectionUp) {
                     // Only navigate to top bar if focus is on the search bar (first item, index 0)
@@ -1977,7 +1615,7 @@ fun TvSearchScreen(
                     FILTER_PODCAST to R.string.podcasts,
                 )
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                    items(filters) { (value, label) ->
+                    items(filters, key = { it.second }) { (value, label) ->
                         TvTab(stringResource(label), filter == value, Modifier.onFocusChanged {
                             if (it.isFocused) focusedItemIndex = 1
                         }) {
@@ -2152,14 +1790,7 @@ fun handleYTSearchItemClick(
 ) {
     when (item) {
         is SongItem -> TvPlayback.playVideoOrSong(playerConnection, navigator, item)
-                                is AlbumItem -> {
-                                    val browseId = item.browseId
-                                    if (browseId != null) {
-                                        navigator.navigate(TvDestination.Album(browseId))
-                                    } else {
-                                        playerConnection?.playQueue(YouTubeQueue(WatchEndpoint(playlistId = item.playlistId)))
-                                    }
-                                }
+        is AlbumItem -> navigator.navigate(TvDestination.Album(item.browseId))
         is ArtistItem -> {
             item.id?.let { artistId ->
                 navigator.navigate(TvDestination.Artist(artistId))
@@ -2775,176 +2406,5 @@ private fun TvThemeColorPickerRow(
                 }
             }
         }
-    }
-}
-
-fun PlayerConnection?.playSong(song: Song) {
-    if (this == null) return
-    playQueue(
-        ListQueue(
-            title = song.title,
-            items = listOf(song.toMediaItem()),
-            startIndex = 0,
-        ),
-    )
-}
-
-/**
- * Dimmed, in-app TV screensaver shown after a period of idle input.
- * Displays the now-playing artwork/metadata plus synced lyrics, and is
- * dismissed by any remote key press (handled at the root onPreviewKeyEvent),
- * which resumes the UI exactly where the user left off.
- */
-@Composable
-private fun TvScreensaver(
-    playerConnection: PlayerConnection?,
-    onDismiss: () -> Unit,
-) {
-    val mediaMetadata by playerConnection?.mediaMetadata?.collectAsState(null)
-        ?: remember { mutableStateOf(null) }
-    val currentSong by playerConnection?.currentSong?.collectAsState(null)
-        ?: remember { mutableStateOf(null) }
-    val context = androidx.compose.ui.platform.LocalContext.current
-
-    // Fetch lyrics for the screensaver independently of TvPlayer's showLyrics toggle —
-    // otherwise the Lyrics composable just shows shimmer forever when the player toggle is off.
-    androidx.compose.runtime.LaunchedEffect(mediaMetadata?.id) {
-        val metadata = mediaMetadata ?: return@LaunchedEffect
-        val pc = playerConnection ?: return@LaunchedEffect
-        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            try {
-                val entryPoint = dagger.hilt.android.EntryPointAccessors.fromApplication(
-                    context.applicationContext,
-                    com.auramusic.app.di.LyricsHelperEntryPoint::class.java
-                )
-                val lyricsHelper = entryPoint.lyricsHelper()
-                val fetched = lyricsHelper.getLyrics(metadata)
-                pc.updateTvLyrics(metadata.id, fetched.lyrics, fetched.provider)
-            } catch (t: Throwable) {
-                if (t is kotlinx.coroutines.CancellationException) throw t
-                pc.updateTvLyrics(metadata.id, com.auramusic.app.db.entities.LyricsEntity.LYRICS_NOT_FOUND, "")
-            }
-        }
-    }
-
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .zIndex(100f)
-            .background(Color.Black.copy(alpha = 0.94f)),
-    ) {
-        mediaMetadata?.thumbnailUrl?.let { url ->
-            AsyncImage(
-                model = url,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .graphicsLayer { alpha = 0.35f },
-            )
-        }
-        Box(
-            Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        listOf(
-                            Color.Black.copy(alpha = 0.55f),
-                            Color.Black.copy(alpha = 0.88f),
-                        ),
-                    ),
-                ),
-        )
-
-        Row(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(64.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(48.dp),
-        ) {
-            Column(
-                verticalArrangement = Arrangement.spacedBy(16.dp),
-                modifier = Modifier.width(380.dp),
-            ) {
-                AsyncImage(
-                    model = mediaMetadata?.thumbnailUrl,
-                    contentDescription = mediaMetadata?.title,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .size(380.dp)
-                        .clip(RoundedCornerShape(24.dp)),
-                )
-                Text(
-                    text = mediaMetadata?.title ?: "",
-                    style = MaterialTheme.typography.headlineLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White,
-                    maxLines = 2,
-                )
-                Text(
-                    text = mediaMetadata?.artists?.joinToString(", ") { it.name } ?: "",
-                    style = MaterialTheme.typography.titleLarge,
-                    color = Color.White.copy(alpha = 0.8f),
-                    maxLines = 1,
-                )
-            }
-
-            Box(Modifier.weight(1f)) {
-                val isVideo = mediaMetadata?.isVideoSong == true || currentSong?.song?.isVideo == true
-                if (isVideo) {
-                    // Video: show thumbnail dimmed with play indicator, not live PlayerView.
-                    // Using a second PlayerView steals the surface from TvPlayer and causes
-                    // freeze/black screen when dismissing. Thumbnail + captions placeholder
-                    // keeps the video playing in background (audio) and restores correctly.
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.1f)),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        AsyncImage(
-                            model = mediaMetadata?.thumbnailUrl,
-                            contentDescription = mediaMetadata?.title,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize(),
-                        )
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .background(Color.Black.copy(alpha = 0.4f)),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.PlayArrow,
-                                contentDescription = "Video",
-                                tint = Color.White.copy(alpha = 0.9f),
-                                modifier = Modifier.size(64.dp),
-                            )
-                        }
-                    }
-                } else {
-                    val positionProvider = { playerConnection?.player?.currentPosition ?: 0L }
-                    com.auramusic.app.ui.component.Lyrics(
-                        sliderPositionProvider = positionProvider,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(horizontal = 24.dp),
-                        showLyrics = true,
-                        disableInteractiveFeatures = true,
-                    )
-                }
-            }
-        }
-
-        Text(
-            text = "Press any button to resume",
-            color = Color.White.copy(alpha = 0.6f),
-            style = MaterialTheme.typography.bodyMedium,
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .padding(bottom = 32.dp),
-        )
     }
 }

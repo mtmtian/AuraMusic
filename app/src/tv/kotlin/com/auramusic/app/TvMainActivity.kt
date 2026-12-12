@@ -61,7 +61,6 @@ import com.auramusic.app.ui.tv.TvPlayback
 import com.auramusic.app.ui.tv.TvProjectorTheme
 import com.auramusic.app.ui.tv.hideProjectorSystemBars
 import com.auramusic.app.ui.tv.isInitialTvPress
-import com.auramusic.app.utils.SyncUtils
 import com.auramusic.app.utils.dataStore
 import com.auramusic.app.utils.rememberEnumPreference
 import com.auramusic.app.utils.rememberPreference
@@ -118,8 +117,6 @@ class TvMainActivity : ComponentActivity() {
     @Inject
     lateinit var listenTogetherManager: ListenTogetherManager
 
-    @Inject
-    lateinit var syncUtils: SyncUtils
 
     private val playerConnectionFlow = MutableStateFlow<PlayerConnection?>(null)
     private var serviceBound = false
@@ -179,10 +176,7 @@ class TvMainActivity : ComponentActivity() {
         TvRecommendationWorkScheduler.ensureScheduled(applicationContext)
         TvRecommendationHelper.scheduleUpdate(applicationContext)
         
-        // Initialize sync on TV launch
-        lifecycleScope.launch {
-            syncUtils.tryAutoSync()
-        }
+        // The TV library reads account shelves on demand and never reconciles local deletions.
         
           setContent {
               KeepProjectorWindowImmersive(window)

@@ -417,6 +417,9 @@ import kotlin.math.roundToInt
 
     // Password-free sign-in through the Google accounts this TV already holds; the
     // browser-based login row below stays as the fallback.
+    val tvCatalog = LocalTvCatalog.current
+    val (librarySync, setLibrarySync) = rememberPreference(com.auramusic.app.constants.YtmSyncKey, true)
+    val (personalized, setPersonalized) = rememberPreference(com.auramusic.app.constants.UseLoginForBrowse, true)
     val deviceLoginScope = rememberCoroutineScope()
     val deviceAccounts = remember { GoogleAccountLogin.deviceAccounts(context) }
     var deviceSignInFailed by remember { mutableStateOf(false) }
@@ -583,12 +586,18 @@ import kotlin.math.roundToInt
 
         if (isLoggedIn) {
             item {
+                TvContentToggleRow("Personalized home", "Use your YouTube Music recommendations",
+                    checked = personalized, onCheckedChange = setPersonalized, icon = Icons.Filled.Person)
+            }
+            item {
+                TvContentToggleRow("YouTube Music library", "Read your saved music on this TV",
+                    checked = librarySync, onCheckedChange = setLibrarySync, icon = Icons.Filled.Refresh)
+            }
+            if (librarySync) item {
                 TvSettingsCategoryItem(
                     title = "Refresh library",
                     subtitle = "Re-sync liked songs, playlists, and subscribed artists",
-                    onClick = {
-                        // Re-fetching is automatic on Library screen visit
-                    },
+                    onClick = { tvCatalog?.refreshLibrary() },
                     icon = androidx.compose.material.icons.Icons.Filled.Refresh,
                 )
             }
@@ -1261,15 +1270,6 @@ fun TvPlaybackSettingsScreen(
     val (videoModeEnabled, onVideoModeEnabledChange) = rememberPreference(
         com.auramusic.app.constants.VideoModeEnabledKey, true,
     )
-    val (tvDimOnIdle, onTvDimOnIdleChange) = rememberPreference(
-        com.auramusic.app.constants.TvDimOnIdleKey, true,
-    )
-    val (tvDimIdleSeconds, onTvDimIdleSecondsChange) = rememberPreference(
-        com.auramusic.app.constants.TvDimIdleSecondsKey, 60,
-    )
-    val (tvDimAmount, onTvDimAmountChange) = rememberPreference(
-        com.auramusic.app.constants.TvDimAmountKey, 62,
-    )
     val (seekExtraSeconds, onSeekExtraSecondsChange) = rememberPreference(
         com.auramusic.app.constants.SeekExtraSeconds, false,
     )
@@ -1399,45 +1399,6 @@ fun TvPlaybackSettingsScreen(
                 color = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.padding(horizontal = 4.dp).padding(top = 6.dp, bottom = 2.dp),
             )
-        }
-
-        item {
-            TvContentToggleRow(
-                title = "Dim when idle",
-                // Says what it does rather than what it is: the screen is not switched
-                // off, it is turned down, and any key brings it back. A setting called
-                // "screen dimming" invites the question of whether it blanks the
-                // screen, which it does not and never did.
-                subtitle = "Turn the screen down when nothing has been pressed",
-                checked = tvDimOnIdle,
-                onCheckedChange = onTvDimOnIdleChange,
-                icon = Icons.Filled.DarkMode,
-            )
-        }
-
-        if (tvDimOnIdle) {
-            item {
-                TvSliderRow(
-                    title = "Dim after",
-                    subtitle = "$tvDimIdleSeconds seconds",
-                    value = tvDimIdleSeconds.toFloat(),
-                    valueRange = 15f..600f,
-                    // One stop per fifteen seconds reads as a dial rather than a
-                    // hundred clicks fighting each other over the same second.
-                    steps = 38,
-                    onValueChange = { onTvDimIdleSecondsChange(it.roundToInt()) },
-                )
-            }
-            item {
-                TvSliderRow(
-                    title = "Dimming amount",
-                    subtitle = "$tvDimAmount%",
-                    value = tvDimAmount.toFloat(),
-                    valueRange = 0f..100f,
-                    steps = 99,
-                    onValueChange = { onTvDimAmountChange(it.roundToInt().coerceIn(0, 100)) },
-                )
-            }
         }
 
         item {
@@ -2180,9 +2141,6 @@ fun TvSystemSettingsScreen(
     val (autoPlayOnBoot, onAutoPlayOnBootChange) = rememberPreference(
         com.auramusic.app.constants.TvAutoPlayOnBootKey, false,
     )
-    val (screenSaverTimeout, onScreenSaverTimeoutChange) = rememberPreference(
-        com.auramusic.app.constants.TvScreenSaverTimeoutKey, 0,
-    )
     val (audioOutput, onAudioOutputChange) = rememberPreference(
         com.auramusic.app.constants.TvAudioOutputKey, "auto",
     )
@@ -2245,46 +2203,6 @@ fun TvSystemSettingsScreen(
                 checked = autoPlayOnBoot,
                 onCheckedChange = onAutoPlayOnBootChange,
                 icon = Icons.Filled.PlayArrow,
-            )
-        }
-
-        item {
-            val (keepScreenOn, onKeepScreenOnChange) = rememberPreference(
-                com.auramusic.app.constants.KeepScreenOn, false,
-            )
-            TvContentToggleRow(
-                title = "Keep Screen On",
-                subtitle = "Prevent screen from dimming while music plays",
-                checked = keepScreenOn,
-                onCheckedChange = onKeepScreenOnChange,
-                icon = Icons.Filled.DarkMode,
-            )
-        }
-
-        item {
-            TvSettingsCategoryItem(
-                title = "Screen Saver Timeout",
-                subtitle = when (screenSaverTimeout) {
-                    0 -> "Never"
-                    5 -> "5 minutes"
-                    10 -> "10 minutes"
-                    15 -> "15 minutes"
-                    30 -> "30 minutes"
-                    60 -> "1 hour"
-                    else -> "Disabled"
-                },
-                onClick = {
-                    val next = when (screenSaverTimeout) {
-                        0 -> 5
-                        5 -> 10
-                        10 -> 15
-                        15 -> 30
-                        30 -> 60
-                        else -> 0
-                    }
-                    onScreenSaverTimeoutChange(next)
-                },
-                icon = Icons.Filled.DarkMode,
             )
         }
 

@@ -59,6 +59,15 @@ internal fun TvBrowseQueue(
     currentVideoId: String?,
     onClose: () -> Unit,
 ) {
+    val navigator = LocalTvNavigator.current
+    fun play(current: Boolean, change: () -> Unit) {
+        val pause = current && player.isPlaying.value
+        if (current) player.togglePlayPause() else change()
+        if (!pause) {
+            onClose()
+            navigator.navigate(TvDestination.Player)
+        }
+    }
     val currentAudioIndex by player.currentWindowIndex.collectAsState()
     val currentIndex = if (video.isEmpty()) currentAudioIndex else video.indexOfFirst { it.videoId == currentVideoId }
     val listState = rememberLazyListState((currentIndex - 1).coerceAtLeast(0))
@@ -80,16 +89,14 @@ internal fun TvBrowseQueue(
                     if (video.isNotEmpty()) {
                         items(video, key = { it.videoId }) { item ->
                             TvVideoQueueItem(item, item.videoId == currentVideoId, onClick = {
-                                if (item.videoId == currentVideoId) player.togglePlayPause()
-                                else VideoPlaybackManager.playFromQueue(item)
+                                play(item.videoId == currentVideoId) { VideoPlaybackManager.playFromQueue(item) }
                             })
                         }
                     } else {
                         items(audio) { window ->
                             val isCurrent = audio.getOrNull(currentAudioIndex)?.uid == window.uid
                             TvQueueItem(window, isCurrent, onClick = {
-                                if (isCurrent) player.togglePlayPause()
-                                else player.player.seekToTvQueueWindow(window.uid)
+                                play(isCurrent) { player.player.seekToTvQueueWindow(window.uid) }
                             })
                         }
                     }
