@@ -1,6 +1,6 @@
 > **About this fork**: a personal, unofficial variant that reworks the Android TV interface for 16:9 projectors and remote control. It stays under GPL-3.0 and all credit for AuraMusic goes to the [upstream project](https://github.com/TeamAuraMusic/AuraMusic). The releases, downloads and store links below belong to upstream.
 >
-> [TV redesign notes](docs/tv-redesign/README.md) · [Architecture decisions](docs/tv-redesign/adr/README.md) · [Recurring issues and regression checks](review.md)
+> [TV design principles](design.md) · [TV redesign notes](docs/tv-redesign/README.md) · [Architecture decisions](docs/tv-redesign/adr/README.md) · [Recurring issues and regression checks](review.md)
 
 <div align="center">
 <img src="app/src/main/res/mipmap-xxxhdpi/ic_launcher_foreground.png" width="160" height="160" style="display: block; margin: 0 auto"/>

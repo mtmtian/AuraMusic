@@ -576,7 +576,8 @@ private fun TvDetailLayout(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                TvCover(thumbnailUrl, Modifier.fillMaxWidth().aspectRatio(1f), if (roundArtwork) CircleShape else RoundedCornerShape(4.dp))
+                TvCover(thumbnailUrl, Modifier.fillMaxWidth().aspectRatio(1f).tvArrive(thumbnailUrl, y = 6.dp),
+                    if (roundArtwork) CircleShape else TvShape.cover)
                 Text(title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, maxLines = 3, overflow = TextOverflow.Ellipsis)
                 if (subtitle.isNotBlank()) Text(subtitle, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 if (meta.isNotBlank()) Text(meta, style = MaterialTheme.typography.bodySmall)

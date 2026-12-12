@@ -23,7 +23,7 @@ import kotlin.math.abs
 @RunWith(AndroidJUnit4::class)
 class TvLyricLinesInstrumentedTest {
     @Test
-    fun measuredFirstWrappedLastAndBackwardSeekWithResizedViewport() {
+    fun fullscreenMeasuredFirstWrappedLastAndBackwardSeekWithResizedViewport() {
         val lyrics = (0..18).joinToString("\n") { index ->
             val line = if (index == 1) "A longer line of text wraps onto multiple rows" else "Line $index"
             "[00:${index.toString().padStart(2, '0')}.00]$line"
@@ -48,7 +48,7 @@ class TvLyricLinesInstrumentedTest {
             scenario.onActivity { activity ->
                 activity.setContent {
                     TvLyricLines(lyrics, position.value, Modifier.size(440.dp, height.value.dp),
-                        false, FocusRequester.Default, state)
+                        true, FocusRequester.Default, state)
                 }
             }
             val first = centered(0)

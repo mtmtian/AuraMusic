@@ -43,6 +43,11 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.ParagraphStyle
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.style.LineBreak
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -71,37 +76,48 @@ internal fun TvLyricLines(
     tabsFocus: FocusRequester,
     state: LazyListState,
 ) {
-    val timed = remember(lyrics) { LyricsUtils.parseLyrics(lyrics).filter { it.text.isNotBlank() }.sortedBy { it.time } }
-    val lines = remember(lyrics, timed) {
-        timed.map { it.text }.ifEmpty { lyrics.lines().filter(String::isNotBlank) }
+    val timed = remember(lyrics) {
+        LyricsUtils.parseLyrics(lyrics).filter { it.text.isNotBlank() }.sortedBy { it.time }
+            .groupBy({ it.time }, { it.text }).entries.toList()
     }
-    val active = if (timed.isEmpty()) -1 else timed.indexOfLast { it.time <= positionMs }
+    val lines = remember(lyrics, timed) {
+        timed.map { it.value }.ifEmpty { lyrics.lines().filter(String::isNotBlank).map { listOf(it) } }
+    }
+    val active = timed.indexOfLast { it.key <= positionMs }
+    val motion = LocalTvMotion.current
     val scope = rememberCoroutineScope()
     val focusManager = LocalFocusManager.current
     val base = MaterialTheme.typography.headlineMedium
     val lyricStyle = base.copy(
-        fontSize = base.fontSize * if (full) (38f / 22f) else (34f / 22f),
-        lineHeight = base.lineHeight * if (full) (48f / 26f) else (42f / 26f),
+        fontSize = base.fontSize * if (full) (38f / 22f) else (28f / 22f),
+        lineHeight = base.lineHeight * if (full) (48f / 26f) else (36f / 26f),
         fontFamily = TvManrope,
         fontWeight = FontWeight.Bold,
         textAlign = TextAlign.Left,
+        lineBreak = LineBreak.Heading,
     )
-    val spacing = 10.dp
+    val spacing = if (full) 10.dp else 19.dp
+    val translationSize = base.fontSize * if (full) 1f else (18f / 22f)
+    val translationHeight = base.lineHeight * if (full) (30f / 26f) else (23f / 26f)
     val scrollStep = with(LocalDensity.current) { (lyricStyle.lineHeight.toPx() + spacing.toPx()) * 3 }
     // Recheck the current line when the transport reappears over the lower part of the screen.
     val viewportHeight by remember(state) { derivedStateOf { state.layoutInfo.viewportSize.height } }
-    LaunchedEffect(state, active, viewportHeight) {
+    LaunchedEffect(state, lyrics, active, viewportHeight, motion, lyricStyle) {
         if (timed.isEmpty() || viewportHeight <= 0) return@LaunchedEffect
         val target = active.coerceAtLeast(0)
         withFrameNanos { }
-        if (state.layoutInfo.visibleItemsInfo.none { it.index == target }) {
+        val seek = state.layoutInfo.visibleItemsInfo.none { it.index == target }
+        if (seek) {
             // A seek may cross hundreds of lines. Measure the target before centering it.
             state.scrollToItem(target)
         }
         val viewport = state.layoutInfo
         val item = viewport.visibleItemsInfo.firstOrNull { it.index == target } ?: return@LaunchedEffect
         val delta = tvLyricOffset(item.offset, item.size, viewport.viewportStartOffset, viewport.viewportEndOffset)
-        if (kotlin.math.abs(delta) > 1) state.animateScrollBy(delta.toFloat(), tween(280))
+        if (kotlin.math.abs(delta) <= 1 || delta < 0 && !state.canScrollBackward ||
+            delta > 0 && !state.canScrollForward) return@LaunchedEffect
+        if (seek || !motion) state.scrollBy(delta.toFloat())
+        else state.animateScrollBy(delta.toFloat(), tween(TvMotion.lyric, easing = TvMotion.ease))
     }
     val scrollModifier = if (lines.isNotEmpty() && timed.isEmpty() && tabsFocus != FocusRequester.Default) {
         Modifier.focusProperties { up = tabsFocus }.onPreviewKeyEvent { event ->
@@ -126,12 +142,31 @@ internal fun TvLyricLines(
         modifier.then(scrollModifier),
         state = state,
         contentPadding = PaddingValues(vertical = with(LocalDensity.current) {
-            if (timed.isEmpty()) 0.dp else (viewportHeight / 2).toDp()
+            when {
+                timed.isEmpty() -> 0.dp
+                full -> (viewportHeight / 2).toDp()
+                else -> minOf(38.dp, (viewportHeight / 8).toDp())
+            }
         }),
         verticalArrangement = Arrangement.spacedBy(spacing),
     ) {
         itemsIndexed(lines) { index, line ->
-            val text = remember(line) { tvLyricText(line) }
+            // One timestamp is one scroll target. A parallel translation must never
+            // steal the highlight, or change the width of the original when it becomes active.
+            val text = remember(line, translationSize, translationHeight) {
+                buildAnnotatedString {
+                    append(tvLyricText(line.first()))
+                    for (i in 1 until line.size) {
+                        // A new ParagraphStyle starts a paragraph. An extra newline would
+                        // insert a blank row between the two languages.
+                        withStyle(ParagraphStyle(lineHeight = translationHeight)) {
+                            withStyle(SpanStyle(fontSize = translationSize)) {
+                                append(tvLyricText(line[i]))
+                            }
+                        }
+                    }
+                }
+            }
             var layout by remember(line) { mutableStateOf<TextLayoutResult?>(null) }
             Text(
                 text,
@@ -143,6 +178,10 @@ internal fun TvLyricLines(
                     val bottom = (viewport.viewportEndOffset - item.offset).coerceAtMost(item.size).toFloat()
                     if (top == 0f && bottom == item.size.toFloat()) {
                         drawContent()
+                        return@drawWithContent
+                    }
+                    if (timed.isNotEmpty() && item.size <= viewport.viewportSize.height) {
+                        // Clip only at cue boundaries, including a same-time translation.
                         return@drawWithContent
                     }
                     // Keep complete wrapped rows at both edges, even for a line taller than the viewport.
@@ -157,8 +196,11 @@ internal fun TvLyricLines(
                     }
                 },
                 style = lyricStyle,
-                color = if (full) lerp(palette.onBackground, quiet, tvLyricContext(index, active))
-                    else palette.onBackground.copy(alpha = tvSplitLineAlpha(index, active)),
+                color = when {
+                    index == active && palette.onBackground == TvFocusFill -> TvActiveLyric
+                    full -> lerp(palette.onBackground, quiet, tvLyricContext(index, active))
+                    else -> palette.onBackground.copy(alpha = tvSplitLineAlpha(index, active))
+                },
                 onTextLayout = { layout = it },
             )
         }

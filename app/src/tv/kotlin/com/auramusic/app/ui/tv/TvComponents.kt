@@ -5,14 +5,7 @@
 
 package com.auramusic.app.ui.tv
 
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.GraphicEq
@@ -40,7 +33,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -51,7 +43,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -63,11 +54,8 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -84,15 +72,13 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import kotlin.math.sin
-import kotlin.random.Random
 import com.auramusic.app.R
 
 @Composable
 internal fun TvCover(
     url: String?,
     modifier: Modifier = Modifier,
-    shape: androidx.compose.ui.graphics.Shape = RoundedCornerShape(4.dp),
+    shape: androidx.compose.ui.graphics.Shape = TvShape.cover,
     description: String? = null,
 ) {
     Box(
@@ -120,9 +106,9 @@ internal fun TvMediaTile(
     onClick: () -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
-    val shape = if (round) androidx.compose.foundation.shape.CircleShape else RoundedCornerShape(4.dp)
+    val shape = if (round) androidx.compose.foundation.shape.CircleShape else TvShape.cover
     Column(
-        modifier.width(136.dp * ratio)
+        modifier.width(136.dp * ratio).tvResponse(focused)
             .onFocusChanged {
                 focused = it.isFocused
                 if (it.isFocused) onFocused()
@@ -143,7 +129,8 @@ internal fun TvMediaTile(
             }
         }
         Text(
-            title, Modifier.padding(start = 3.dp, top = 3.dp, end = 3.dp),
+            title, Modifier.padding(start = 3.dp, top = 3.dp, end = 3.dp)
+                .then(if (focused && LocalTvMotion.current) Modifier.basicMarquee(iterations = 1) else Modifier),
             color = if (current) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onBackground,
             style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
@@ -178,24 +165,35 @@ internal fun TvTrackRow(
         else -> MaterialTheme.colorScheme.onSurface
     }
     Row(
-        modifier.fillMaxWidth().heightIn(min = 44.dp)
+        modifier.fillMaxWidth().heightIn(min = 44.dp).tvResponse(focused, wide = true)
             .onFocusChanged { focused = it.isFocused }
-            .clip(RoundedCornerShape(6.dp))
+            .clip(TvShape.control)
             .background(if (focused) TvFocusFill else Color.Transparent)
             .clickable(onClick = onClick)
             .padding(horizontal = 8.dp, vertical = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (index == null) TvCover(artwork, Modifier.size(36.dp))
-        if (current) Icon(
-            Icons.Filled.GraphicEq, stringResource(R.string.now_playing),
-            modifier = Modifier.size(18.dp), tint = foreground,
-        ) else if (index != null) Text(
-            index.toString(), Modifier.width(18.dp), color = secondary, style = MaterialTheme.typography.bodySmall,
-        )
+        if (index == null) {
+            Box(Modifier.size(36.dp)) {
+                TvCover(artwork, Modifier.fillMaxSize())
+                if (current) Icon(
+                    Icons.Filled.GraphicEq, stringResource(R.string.now_playing),
+                    modifier = Modifier.align(Alignment.BottomStart).background(TvFocusInk).size(16.dp),
+                    tint = TvPlayingText,
+                )
+            }
+        } else {
+            Box(Modifier.width(26.dp), contentAlignment = Alignment.Center) {
+                if (current) Icon(
+                    Icons.Filled.GraphicEq, stringResource(R.string.now_playing),
+                    modifier = Modifier.size(18.dp), tint = foreground,
+                ) else Text(index.toString(), color = secondary, style = MaterialTheme.typography.bodySmall)
+            }
+        }
         Column(Modifier.weight(1f)) {
-            Text(title, color = foreground, style = MaterialTheme.typography.titleSmall, maxLines = if (focused) 2 else 1, overflow = TextOverflow.Ellipsis)
+            Text(title, color = foreground, style = MaterialTheme.typography.titleSmall,
+                maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text(subtitle, color = secondary, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         if (explicit) Icon(painterResource(R.drawable.explicit), "Explicit", Modifier.size(14.dp), tint = secondary)
@@ -215,7 +213,7 @@ fun TvPrimaryButton(
     onClick: () -> Unit,
 ) {
     var isFocused by remember { mutableStateOf(false) }
-    val shape = RoundedCornerShape(6.dp)
+    val shape = TvShape.control
 
     Button(
         onClick = onClick,
@@ -226,7 +224,7 @@ fun TvPrimaryButton(
         ),
         shape = shape,
         modifier = modifier
-            .heightIn(min = TvSpacing.controlHeight)
+            .heightIn(min = TvSpacing.controlHeight).tvResponse(isFocused)
             .let { if (focusRequester != null) it.focusRequester(focusRequester) else it }
             .onFocusChanged { isFocused = it.isFocused },
     ) {
@@ -244,7 +242,7 @@ fun TvSecondaryButton(
     onClick: () -> Unit,
 ) {
     var isFocused by remember { mutableStateOf(false) }
-    val shape = RoundedCornerShape(6.dp)
+    val shape = TvShape.control
 
     OutlinedButton(
         onClick = onClick,
@@ -255,7 +253,7 @@ fun TvSecondaryButton(
         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
         shape = shape,
         modifier = modifier
-            .heightIn(min = TvSpacing.controlHeight)
+            .heightIn(min = TvSpacing.controlHeight).tvResponse(isFocused)
             .onFocusChanged { isFocused = it.isFocused },
     ) {
         Text(text = label, color = if (isFocused) TvFocusInk else MaterialTheme.colorScheme.onSurface)
@@ -264,7 +262,7 @@ fun TvSecondaryButton(
 
 @Composable
 internal fun Modifier.tvFocusBorder(focused: Boolean, shape: androidx.compose.ui.graphics.Shape): Modifier =
-    border(TvSpacing.focusWidth, if (focused) TvFocusFill else Color.Transparent, shape)
+    border(TvSpacing.focusWidth, if (focused) MaterialTheme.colorScheme.onBackground else Color.Transparent, shape)
 
 @Composable
 internal fun TvFocusTitle(
@@ -291,7 +289,7 @@ internal fun TvTab(
     onClick: () -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
-    val shape = RoundedCornerShape(6.dp)
+    val shape = TvShape.control
     val foreground = when {
         focused -> TvFocusInk
         onGlass -> if (selected) TvFocusFill else TvSecondaryText
@@ -307,7 +305,7 @@ internal fun TvTab(
         shape = shape,
         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 3.dp),
         modifier = modifier
-            .height(34.dp)
+            .height(34.dp).tvResponse(focused)
             .semantics { this.selected = selected }
             .onFocusChanged { focused = it.isFocused },
     ) {
@@ -316,7 +314,7 @@ internal fun TvTab(
                 if (selected && focused) {
                     val offset = 5.dp.toPx()
                     val x = if (layoutDirection == androidx.compose.ui.unit.LayoutDirection.Ltr) -offset else size.width + offset
-                    drawCircle(Color(0xFF006A5C), 2.5.dp.toPx(), androidx.compose.ui.geometry.Offset(x, size.height / 2f))
+                    drawCircle(TvPlayingOnFocus, 2.5.dp.toPx(), androidx.compose.ui.geometry.Offset(x, size.height / 2f))
                 }
             },
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -390,8 +388,6 @@ internal fun TvDialog(
         onDismissRequest = onDismiss,
         title = { Text(title, style = MaterialTheme.typography.headlineSmall) },
         text = { Text(message, style = MaterialTheme.typography.bodyMedium) },
-        shape = RoundedCornerShape(10.dp),
-        containerColor = MaterialTheme.colorScheme.surface,
         confirmButton = confirmButton,
         dismissButton = dismissButton,
     )
@@ -404,7 +400,7 @@ fun TvLoadingRow(
     itemWidth: Dp = 180.dp,
     itemHeight: Dp = 220.dp,
 ) {
-    val shimmerAlpha = 1f
+    val skeletonColor = MaterialTheme.colorScheme.surfaceVariant
 
     Row(
         modifier = modifier,
@@ -419,27 +415,21 @@ fun TvLoadingRow(
                         .width(itemWidth)
                         .height(itemHeight)
                         .clip(RoundedCornerShape(6.dp))
-                        .background(
-                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = shimmerAlpha)
-                        ),
+                        .background(skeletonColor),
                 )
                 Box(
                     modifier = Modifier
                         .width(itemWidth * 0.8f)
                         .height(14.dp)
                         .clip(RoundedCornerShape(4.dp))
-                        .background(
-                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = shimmerAlpha * 0.8f)
-                        ),
+                        .background(skeletonColor.copy(alpha = 0.8f)),
                 )
                 Box(
                     modifier = Modifier
                         .width(itemWidth * 0.5f)
                         .height(12.dp)
                         .clip(RoundedCornerShape(4.dp))
-                        .background(
-                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = shimmerAlpha * 0.6f)
-                        ),
+                        .background(skeletonColor.copy(alpha = 0.6f)),
                 )
             }
         }
@@ -447,7 +437,7 @@ fun TvLoadingRow(
 }
 
 /**
- * Full-screen loading state with a spinner and message.
+ * Static message also works with the system animator disabled.
  */
 @Composable
 fun TvLoadingScreen(
@@ -462,12 +452,8 @@ fun TvLoadingScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            CircularProgressIndicator(
-                modifier = Modifier.size(48.dp),
-                color = MaterialTheme.colorScheme.primary,
-            )
-            if (message != null) Text(
-                text = message,
+            Text(
+                text = message ?: stringResource(R.string.tv_loading),
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -492,7 +478,7 @@ fun TvErrorScreen(
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(16.dp),
-            modifier = Modifier.padding(32.dp),
+            modifier = Modifier.padding(32.dp).tvArrive(message, y = 4.dp),
         ) {
             Text(
                 text = message,
@@ -524,7 +510,7 @@ fun TvEmptyState(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .padding(32.dp),
+            .padding(32.dp).tvArrive(message, y = 4.dp),
         contentAlignment = Alignment.Center,
     ) {
         Column(

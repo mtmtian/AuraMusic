@@ -53,6 +53,7 @@ internal object TvSpacing {
 
 internal val TvFocusInk = Color(0xFF0A1626)
 internal val TvFocusFill = Color(0xFFF7F1E5)
+internal val TvActiveLyric = Color(0xFFFFFDF8)
 internal val TvSecondaryText = Color(0xFFD7E0E8)
 internal val TvPlayingText = Color(0xFF3FE3CB)
 internal val TvPlayingOnFocus = Color(0xFF006A5C)
@@ -66,7 +67,7 @@ internal fun Modifier.tvTopBarGlass(): Modifier {
     return drawWithCache {
         val wash = Brush.verticalGradient(
             if (light) listOf(TvFocusInk.copy(alpha = 0.88f), TvFocusInk.copy(alpha = 0.76f))
-            else listOf(TvFocusInk.copy(alpha = 0.34f), TvFocusInk.copy(alpha = 0.08f)),
+            else listOf(TvFocusInk.copy(alpha = 0.62f), TvFocusInk.copy(alpha = 0.16f)),
         )
         val highlight = Brush.linearGradient(
             listOf(TvFocusFill.copy(alpha = 0.07f), Color.Transparent),
@@ -95,7 +96,7 @@ internal fun TvCoverWash(url: String?, modifier: Modifier = Modifier) {
                 val hsv = FloatArray(3)
                 val color = bitmap.extractThemeColor()
                 android.graphics.Color.RGBToHSV((color.red * 255).toInt(), (color.green * 255).toInt(), (color.blue * 255).toInt(), hsv)
-                Color.hsv(hsv[0], hsv[1].coerceAtMost(0.45f), 0.30f)
+                Color.hsv(hsv[0], hsv[1].coerceAtMost(0.45f), 0.26f)
             } ?: CoverFallback
         }
     }
@@ -181,5 +182,7 @@ internal fun TvProjectorTheme(
             labelSmall = base.labelSmall.sized(12, 16),
         )
     }
-    MaterialTheme(colorScheme = palette, typography = typography, content = content)
+    androidx.compose.runtime.CompositionLocalProvider(LocalTvMotion provides rememberTvMotionEnabled()) {
+        MaterialTheme(colorScheme = palette, typography = typography, content = content)
+    }
 }

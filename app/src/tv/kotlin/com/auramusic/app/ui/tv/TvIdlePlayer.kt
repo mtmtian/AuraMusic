@@ -5,11 +5,9 @@ import com.auramusic.app.ui.screens.findActivityOrNull
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
 import androidx.media3.common.Player
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -89,20 +87,10 @@ internal fun TvIdlePlayer(connection: PlayerConnection, track: MediaMetadata) {
 @Composable
 internal fun TvQuietSplit(track: MediaMetadata, lyrics: String?, position: Long, duration: Long) {
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-        BoxWithConstraints(Modifier.fillMaxSize().padding(horizontal = 56.dp, vertical = 32.dp)) {
-            val width = (maxWidth * 0.33f).coerceAtMost(280.dp)
-            val cover = minOf(width, (maxHeight - 146.dp).coerceAtLeast(48.dp))
-            Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(48.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.width(width), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    TvCover(track.thumbnailUrl, Modifier.align(Alignment.CenterHorizontally).size(cover))
-                    TvPlayerTitle(track.title, track.artists.joinToString(", ") { it.name })
-                    if (duration > 0) LinearProgressIndicator(
-                        progress = { (position.toFloat() / duration).coerceIn(0f, 1f) },
-                        modifier = Modifier.fillMaxWidth().height(2.dp),
-                    )
-                }
-                if (lyrics != null) TvLyrics(lyrics, position, Modifier.weight(1f).fillMaxHeight())
+        Box(Modifier.fillMaxSize()) {
+            TvCoverWash(track.thumbnailUrl)
+            TvSplitStage(track, position, duration) {
+                if (lyrics != null) TvLyrics(lyrics, position, Modifier.fillMaxSize())
                 else Text(stringResource(R.string.lyrics_not_found))
             }
         }

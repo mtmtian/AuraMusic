@@ -5,7 +5,6 @@
 
 package com.auramusic.app.ui.tv
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -74,7 +73,8 @@ internal fun TvBrowseQueue(
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterEnd) {
             Column(
                 Modifier.fillMaxHeight().widthIn(max = 330.dp).fillMaxWidth()
-                    .background(MaterialTheme.colorScheme.surface)
+                    .tvArrive(Unit, x = 14.dp)
+                    .tvPanelGlass(MaterialTheme.colorScheme.surface)
                     .padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {

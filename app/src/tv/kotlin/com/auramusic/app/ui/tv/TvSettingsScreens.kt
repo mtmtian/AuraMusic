@@ -19,10 +19,11 @@ import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -86,7 +87,6 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -1208,15 +1208,16 @@ private fun TvSettingsToggle(title: String, checked: Boolean, onCheckedChange: (
     var focused by remember { mutableStateOf(false) }
     Surface(
         modifier = Modifier.fillMaxWidth().onFocusChanged { focused = it.isFocused }
-            .clickable(enabled = enabled) { onCheckedChange(!checked) }
-            .border(width = if (focused) 1.5.dp else 0.dp, color = if (focused) MaterialTheme.colorScheme.primary else Color.Transparent, shape = RoundedCornerShape(6.dp)),
+            .tvResponse(focused, wide = true)
+            .tvFocusBorder(focused, TvShape.control)
+            .toggleable(checked, enabled = enabled, role = Role.Switch, onValueChange = onCheckedChange),
         shape = RoundedCornerShape(6.dp),
         color = MaterialTheme.colorScheme.surfaceVariant,
         tonalElevation = 2.dp,
     ) {
         Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(title, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f), color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f))
-            Switch(checked = checked, onCheckedChange = onCheckedChange, enabled = enabled)
+            Switch(checked = checked, onCheckedChange = null, enabled = enabled)
         }
     }
 }
@@ -1758,12 +1759,9 @@ private fun TvContentToggleRow(
             .fillMaxWidth()
             .clip(RoundedCornerShape(8.dp))
             .onFocusChanged { rowFocused = it.isFocused }
-            .border(
-                width = if (rowFocused) 1.5.dp else 0.dp,
-                color = if (rowFocused) MaterialTheme.colorScheme.primary else Color.Transparent,
-                shape = RoundedCornerShape(8.dp),
-            )
-            .clickable { onCheckedChange(!checked) },
+            .tvResponse(rowFocused, wide = true)
+            .tvFocusBorder(rowFocused, TvShape.control)
+            .toggleable(checked, role = Role.Switch, onValueChange = onCheckedChange),
         color = MaterialTheme.colorScheme.surface,
         tonalElevation = 2.dp,
     ) {
@@ -1802,10 +1800,7 @@ private fun TvContentToggleRow(
                 )
             }
 
-            Switch(
-                checked = checked,
-                onCheckedChange = onCheckedChange,
-            )
+            Switch(checked = checked, onCheckedChange = null)
         }
     }
 }
@@ -1825,11 +1820,7 @@ fun TvSliderRow(
             .fillMaxWidth()
             .clip(RoundedCornerShape(8.dp))
             .onFocusChanged { rowFocused = it.isFocused }
-            .border(
-                width = if (rowFocused) 1.5.dp else 0.dp,
-                color = if (rowFocused) MaterialTheme.colorScheme.primary else Color.Transparent,
-                shape = RoundedCornerShape(8.dp),
-            )
+            .tvFocusBorder(rowFocused, TvShape.control)
             .focusable()
             .onPreviewKeyEvent { event ->
                 // Allow D-pad left/right to adjust slider, but let down/up pass through
@@ -1958,10 +1949,7 @@ fun TvSettingsHeader(
         LaunchedEffect(Unit) { runCatching { backFocus.requestFocus() } }
     }
     var focused by remember { mutableStateOf(false) }
-    val scale by animateFloatAsState(
-        targetValue = if (focused) 1.06f else 1f,
-        label = "tvBackScale",
-    )
+
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -1977,12 +1965,8 @@ fun TvSettingsHeader(
                     onFocusChange?.invoke(state.isFocused)
                     if (state.isFocused) onFocused?.invoke()
                 }
-                .graphicsLayer { scaleX = scale; scaleY = scale }
-                .border(
-                    width = if (focused) 1.5.dp else 0.dp,
-                    color = if (focused) MaterialTheme.colorScheme.primary else Color.Transparent,
-                    shape = CircleShape,
-                ),
+                .tvResponse(focused)
+                .tvFocusBorder(focused, CircleShape),
         ) {
             Icon(
                 Icons.AutoMirrored.Filled.ArrowBack,

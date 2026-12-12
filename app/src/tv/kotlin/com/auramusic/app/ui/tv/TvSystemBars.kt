@@ -6,7 +6,9 @@
 package com.auramusic.app.ui.tv
 
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.AlertDialogDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
@@ -28,10 +30,11 @@ internal fun TvAlertDialog(
     text: @Composable () -> Unit,
     confirmButton: @Composable () -> Unit,
     dismissButton: @Composable () -> Unit,
-    shape: Shape = AlertDialogDefaults.shape,
-    containerColor: Color = AlertDialogDefaults.containerColor,
+    shape: Shape = TvShape.panel,
+    containerColor: Color = MaterialTheme.colorScheme.surface.copy(alpha = 0.98f),
 ) {
     AlertDialog(
+        modifier = Modifier.tvArrive(Unit, y = 6.dp),
         onDismissRequest = onDismissRequest,
         title = title,
         text = {

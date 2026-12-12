@@ -274,7 +274,17 @@ enum class TvSection(val label: Int) {
 
       val keyboard = LocalSoftwareKeyboardController.current
       val keyboardVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
-      val goBack: () -> Unit = {
+      fun closeBrowseQueue() {
+          browseQueueOpen = false
+          if (hasQueue) runCatching { queueFocusRequester.requestFocus() }
+          else topBarFocusRequester.requestFocus()
+      }
+      val goBack: () -> Unit = back@{
+          // An immediate Back can reach this window before Dialog owns input.
+          if (browseQueueOpen) {
+              closeBrowseQueue()
+              return@back
+          }
           when (TvBackLayers(
               dialog = showExitDialog || showUpdateDialog,
               keyboard = keyboardVisible,
@@ -643,11 +653,8 @@ enum class TvSection(val label: Int) {
                          },
                      )
                      if (browseQueueOpen && playerConnection != null) {
-                         TvBrowseQueue(playerConnection, browseAudioQueue, browseVideoQueue, videoUiState.session?.videoId) {
-                             browseQueueOpen = false
-                             if (hasQueue) runCatching { queueFocusRequester.requestFocus() }
-                             else topBarFocusRequester.requestFocus()
-                         }
+                         TvBrowseQueue(playerConnection, browseAudioQueue, browseVideoQueue,
+                             videoUiState.session?.videoId, onClose = ::closeBrowseQueue)
                      }
                  }
 
@@ -743,7 +750,7 @@ private fun TvTopBar(
                 Surface(
                     onClick = onOpenPlayer,
                     modifier = Modifier.width(if (compact) 40.dp else 192.dp)
-                        .height(40.dp).focusRequester(miniFocus)
+                        .height(40.dp).tvResponse(miniFocused).focusRequester(miniFocus)
                         .onFocusChanged { miniFocused = it.isFocused },
                     shape = RoundedCornerShape(6.dp),
                     color = if (miniFocused) TvFocusFill else Color.Transparent,
@@ -1557,11 +1564,8 @@ fun TvSearchScreen(
                             micFocused = state.hasFocus
                             if (state.hasFocus) focusedItemIndex = 0
                         }
-                        .border(
-                            width = if (micFocused || isListening) 1.5.dp else 0.dp,
-                            color = if (micFocused || isListening) MaterialTheme.colorScheme.primary else Color.Transparent,
-                            shape = CircleShape,
-                        ),
+                        .tvResponse(micFocused)
+                        .tvFocusBorder(micFocused, CircleShape),
                 ) {
                     Icon(
                         imageVector = Icons.Filled.Mic,
@@ -1738,14 +1742,10 @@ fun TvRecentSearchItem(query: String, onClick: () -> Unit, modifier: Modifier = 
                 isFocusedState.value = it.isFocused
                 if (it.isFocused) scope.launch { bringIntoViewRequester.bringIntoView() }
             }
-            .border(
-                width = if (isFocusedState.value) 1.dp else 0.dp,
-                color = if (isFocusedState.value) MaterialTheme.colorScheme.primary else Color.Transparent,
-                shape = RoundedCornerShape(4.dp)
-            ),
-        shape = RoundedCornerShape(4.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant,
-        tonalElevation = 1.dp,
+            .tvResponse(isFocusedState.value, wide = true),
+        shape = TvShape.control,
+        color = if (isFocusedState.value) TvFocusFill else MaterialTheme.colorScheme.surfaceVariant,
+        contentColor = if (isFocusedState.value) TvFocusInk else MaterialTheme.colorScheme.onSurface,
     ) {
         Row(
             modifier = Modifier
@@ -1757,13 +1757,12 @@ fun TvRecentSearchItem(query: String, onClick: () -> Unit, modifier: Modifier = 
             Icon(
                 painterResource(R.drawable.search),
                 contentDescription = "Search",
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                tint = androidx.compose.material3.LocalContentColor.current,
                 modifier = Modifier.size(12.dp)
             )
             Text(
                 text = query,
                 style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurface,
             )
         }
     }
@@ -2025,8 +2024,9 @@ private fun TvSettingAction(
     var focused by remember { mutableStateOf(false) }
     Surface(
         onClick = onClick,
-        modifier = modifier.fillMaxWidth().heightIn(min = 44.dp).onFocusChanged { focused = it.isFocused },
-        shape = RoundedCornerShape(6.dp),
+        modifier = modifier.fillMaxWidth().heightIn(min = 44.dp).tvResponse(focused, wide = true)
+            .onFocusChanged { focused = it.isFocused },
+        shape = TvShape.control,
         color = if (focused) TvFocusFill else MaterialTheme.colorScheme.surface,
         contentColor = if (focused) TvFocusInk else MaterialTheme.colorScheme.onSurface,
     ) {
@@ -2210,11 +2210,8 @@ private data class TvSettingEntry(
                         .onFocusChanged {
                             backButtonFocused = it.isFocused
                         }
-                        .border(
-                            width = if (backButtonFocused) 1.5.dp else 0.dp,
-                            color = if (backButtonFocused) MaterialTheme.colorScheme.primary else Color.Transparent,
-                            shape = RoundedCornerShape(6.dp)
-                        ),
+                        .tvResponse(backButtonFocused)
+                        .tvFocusBorder(backButtonFocused, CircleShape),
                 ) {
                     Icon(
                         Icons.AutoMirrored.Filled.ArrowBack,

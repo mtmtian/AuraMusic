@@ -88,6 +88,8 @@ internal fun TvSeekBar(
     ) {
         LinearProgressIndicator(
             progress = { progress.coerceIn(0f, 1f) },
+            gapSize = 0.dp,
+            drawStopIndicator = {},
             modifier = Modifier.fillMaxWidth().height(3.dp),
         )
     }

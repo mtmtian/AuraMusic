@@ -6,12 +6,10 @@
 package com.auramusic.app.ui.tv
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -26,10 +24,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.FastForward
 import androidx.compose.material.icons.filled.FastRewind
@@ -67,7 +62,6 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -78,9 +72,6 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.foundation.basicMarquee
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -125,7 +116,7 @@ internal fun TvPlayerControlButton(
      IconButton(
          onClick = onClick,
          modifier = modifier
-             .size(size)
+             .size(size).tvResponse(isFocusedState.value)
              .let { if (focusRequester != null) it.focusRequester(focusRequester) else it }
              .onFocusChanged {
                  isFocusedState.value = it.isFocused
@@ -228,21 +219,16 @@ private fun TvPlayerOptionRow(label: String, selected: Boolean, onClick: () -> U
     var focused by remember { mutableStateOf(false) }
     val bringIntoViewRequester = remember { BringIntoViewRequester() }
     val scope = rememberCoroutineScope()
-    val shape = RoundedCornerShape(5.dp)
+    val shape = TvShape.control
     val accent = MaterialTheme.colorScheme.primary
-    val borderColor = when {
-        focused -> accent
-        selected -> accent.copy(alpha = 0.6f)
-        else -> Color.Transparent
-    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .tvResponse(focused, wide = true)
             .clip(shape)
-            .border(1.dp, borderColor, shape)
             .background(
                 when {
-                    focused -> accent.copy(alpha = 0.22f)
+                    focused -> TvFocusFill
                     selected -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
                     else -> Color.Transparent
                 },
@@ -261,10 +247,10 @@ private fun TvPlayerOptionRow(label: String, selected: Boolean, onClick: () -> U
             Modifier.weight(1f),
             style = MaterialTheme.typography.titleMedium,
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-            color = if (selected || focused) accent else MaterialTheme.colorScheme.onSurface,
+            color = if (focused) TvFocusInk else if (selected) accent else MaterialTheme.colorScheme.onSurface,
         )
         if (selected) {
-            Icon(painterResource(R.drawable.check), null, Modifier.size(11.dp), accent)
+            Icon(painterResource(R.drawable.check), null, Modifier.size(14.dp), if (focused) TvPlayingOnFocus else accent)
         }
     }
 }
@@ -369,8 +355,7 @@ fun TvPlayerScreen(
     val timer = pc?.service?.sleepTimer
 
     var controlsVisible by remember(full, trackKey) { mutableStateOf(true) }
-    val controlOpacity by animateFloatAsState(if (controlsVisible) 1f else 0f,
-        animationSpec = tween(if (controlsVisible) 160 else 280), label = "transport")
+    val controlOpacity by tvControlOpacity(controlsVisible)
     var transportHeight by remember { mutableStateOf(148.dp) }
     val density = LocalDensity.current
     var menuAnchor by remember { mutableStateOf(Rect.Zero) }
@@ -587,8 +572,8 @@ fun TvPlayerScreen(
                     Column(
                         Modifier.align(Alignment.BottomCenter).fillMaxWidth()
                             .onSizeChanged { size -> transportHeight = with(density) { size.height.toDp() } }
-                            .graphicsLayer { alpha = controlOpacity }
-                            .background(Color.Black.copy(alpha = 0.88f))
+                            .tvChrome { controlOpacity }
+                            .tvPanelGlass(TvFocusInk)
                             .padding(horizontal = 24.dp, vertical = 10.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
@@ -646,96 +631,81 @@ fun TvPlayerScreen(
             } else key(trackKey) {
                 // A focused Queue tab belongs to this occurrence. Reusing its focus node on
                 // the next song would treat its incoming lyrics as a manual browsing session.
-                BoxWithConstraints(Modifier.fillMaxSize().padding(horizontal = 56.dp, vertical = 32.dp)) {
-                    val leftWidth = (maxWidth * 0.31f).coerceAtMost(264.dp)
-                    val chrome = if (content == TvContent.Lyrics) controlOpacity else 1f
-                    val coverSize = minOf(leftWidth, 216.dp + 48.dp * (1f - chrome),
-                        (maxHeight - 146.dp - 76.dp * chrome).coerceAtLeast(48.dp))
-                    Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(48.dp)) {
-                        Column(
-                            Modifier.width(leftWidth).align(Alignment.CenterVertically).verticalScroll(rememberScrollState()),
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            if (track != null) {
-                                TvCover(track.thumbnailUrl, Modifier.align(Alignment.CenterHorizontally).size(coverSize))
-                                TvPlayerTitle(track.title, track.artists.joinToString(", ") { it.name })
-                                TvPlayerProgress(
-                                    position, duration, seek,
-                                    Modifier.focusRequester(seekFocus).focusProperties { down = playFocus; up = contentFocus },
-                                )
-                                TvSplitControls(chrome) {
-                                    TvTransport(
-                                        modifier = Modifier.align(Alignment.CenterHorizontally).focusProperties { up = contentFocus },
-                                        playFocus = playFocus, upFocus = contentFocus, size = (leftWidth / 6).coerceAtMost(36.dp),
-                                        enabled = true, isPlaying = isPlaying, retryable = retryable,
-                                        skip = skip, seek = seek, togglePlay = togglePlay,
-                                    )
-                                    val videoShuffled = videoQueueState.queueOrder != null
-                                    val isShuffled = if (guest) videoShuffled else shuffled
-                                    val remoteLike = LocalTvCatalog.current?.saved(TvFeed.Likes, track.id) == true
-                                    val liked = remoteLike || (song?.id == track.id && song?.song?.liked == true)
-                                    TvPlayerOptions(
-                                        Modifier.align(Alignment.CenterHorizontally).focusProperties { up = contentFocus },
-                                        repeatMode = repeat,
-                                        shuffled = isShuffled,
-                                        liked = liked,
-                                        timerActive = timer?.isActive == true,
-                                        timerFocus = timerButtonFocus, upFocus = contentFocus,
-                                        onShuffle = {
-                                            if (!guest) pc?.toggleShuffle()
-                                            else if (videoShuffled) VideoPlaybackManager.unreshuffleQueue()
-                                            else VideoPlaybackManager.reshuffleQueue()
-                                        },
-                                        onRepeat = {
-                                            player?.let {
-                                                it.repeatMode = when (it.repeatMode) {
-                                                    Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
-                                                    Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
-                                                    else -> Player.REPEAT_MODE_OFF
-                                                }
-                                            }
-                                        },
-                                        onRadio = {
-                                            if (guestId != null) VideoPlaybackManager.startRadio(guestId)
-                                            else pc?.startRadioSeamlessly()
-                                        },
-                                        onTimer = { timerOpen = timer != null },
-                                        onFullscreen = { fullscreenState = fullscreenState.enter() },
-                                        onLike = if (remoteLike || guest || song?.id != track.id) null
-                                            else ({ pc?.toggleLike() }),
-                                    )
-                                }
-                            }
+                TvSplitStage(
+                    track, position, duration,
+                    opacity = { if (content == TvContent.Lyrics) controlOpacity else 1f },
+                    seek = seek,
+                    progressModifier = Modifier.focusRequester(seekFocus)
+                        .focusProperties { down = playFocus; up = contentFocus },
+                    controls = { leftWidth ->
+                        if (track != null) {
+                            TvTransport(
+                                modifier = Modifier.align(Alignment.CenterHorizontally).focusProperties { up = contentFocus },
+                                playFocus = playFocus, upFocus = contentFocus, size = (leftWidth / 6).coerceAtMost(36.dp),
+                                enabled = true, isPlaying = isPlaying, retryable = retryable,
+                                skip = skip, seek = seek, togglePlay = togglePlay,
+                            )
+                            val videoShuffled = videoQueueState.queueOrder != null
+                            val isShuffled = if (guest) videoShuffled else shuffled
+                            val remoteLike = LocalTvCatalog.current?.saved(TvFeed.Likes, track.id) == true
+                            val liked = remoteLike || (song?.id == track.id && song?.song?.liked == true)
+                            TvPlayerOptions(
+                                Modifier.align(Alignment.CenterHorizontally).focusProperties { up = contentFocus },
+                                repeatMode = repeat,
+                                shuffled = isShuffled,
+                                liked = liked,
+                                timerActive = timer?.isActive == true,
+                                timerFocus = timerButtonFocus, upFocus = contentFocus,
+                                onShuffle = {
+                                    if (!guest) pc?.toggleShuffle()
+                                    else if (videoShuffled) VideoPlaybackManager.unreshuffleQueue()
+                                    else VideoPlaybackManager.reshuffleQueue()
+                                },
+                                onRepeat = {
+                                    player?.let {
+                                        it.repeatMode = when (it.repeatMode) {
+                                            Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
+                                            Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
+                                            else -> Player.REPEAT_MODE_OFF
+                                        }
+                                    }
+                                },
+                                onRadio = {
+                                    if (guestId != null) VideoPlaybackManager.startRadio(guestId)
+                                    else pc?.startRadioSeamlessly()
+                                },
+                                onTimer = { timerOpen = timer != null },
+                                onFullscreen = { fullscreenState = fullscreenState.enter() },
+                                onLike = if (remoteLike || guest || song?.id != track.id) null
+                                    else ({ pc?.toggleLike() }),
+                            )
                         }
-                        Column(
-                            Modifier.weight(1f).fillMaxHeight().onFocusChanged { splitPaneFocused = it.hasFocus }.focusGroup(),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            TvSplitControls(chrome) {
-                                TvContentTabs(presentation, contentFocus, seekFocus.takeIf { track != null }, ::selectContent)
-                            }
-                            val loadingVideo = presentation.wantsVideo && presentation.video == TvVideoAvailability.Available
-                            if (track != null && (loadingVideo || !presentation.hasLyrics)) {
-                                Text(
-                                    stringResource(if (loadingVideo || presentation.lyrics == TvLyricsAvailability.Unknown)
-                                        R.string.tv_loading else R.string.lyrics_not_found),
-                                    style = MaterialTheme.typography.bodySmall,
-                                )
-                                if (media.lyricFailed) {
-                                    TvSecondaryButton(stringResource(R.string.retry)) { media.retryLyrics() }
-                                }
-                            }
-                            if (content == TvContent.Lyrics && lyrics != null) {
-                                TvLyrics(lyrics, position, Modifier.fillMaxSize(), tabsFocus = contentFocus)
-                            } else {
-                                TvPlayerQueue(
-                                    windows, index, videoQueue, guestId,
-                                    leftFocus = playFocus.takeIf { track != null }, upFocus = contentFocus,
-                                    onQueueFocus = { media.choose(TvContent.Queue) },
-                                    onSelectWindow = onSelectWindow, onSelectVideo = onSelectVideo,
-                                )
-                            }
+                    },
+                    paneModifier = Modifier.onFocusChanged { splitPaneFocused = it.hasFocus }.focusGroup(),
+                    tabs = {
+                        TvContentTabs(presentation, contentFocus, seekFocus.takeIf { track != null }, ::selectContent)
+                    },
+                ) {
+                    val loadingVideo = presentation.wantsVideo && presentation.video == TvVideoAvailability.Available
+                    if (track != null && (loadingVideo || !presentation.hasLyrics)) {
+                        Text(
+                            stringResource(if (loadingVideo || presentation.lyrics == TvLyricsAvailability.Unknown)
+                                R.string.tv_loading else R.string.lyrics_not_found),
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                        if (media.lyricFailed) {
+                            TvSecondaryButton(stringResource(R.string.retry)) { media.retryLyrics() }
                         }
+                    }
+                    if (content == TvContent.Lyrics && lyrics != null) {
+                        TvLyrics(lyrics, position, Modifier.fillMaxSize(), tabsFocus = contentFocus)
+                    } else {
+                        TvPlayerQueue(
+                            windows, index, videoQueue, guestId,
+                            leftFocus = playFocus.takeIf { track != null }, upFocus = contentFocus,
+                            onQueueFocus = { media.choose(TvContent.Queue) },
+                            onSelectWindow = onSelectWindow, onSelectVideo = onSelectVideo,
+                        )
                     }
                 }
             }
@@ -826,15 +796,15 @@ private fun Key.isTvNavigationKey(): Boolean = when (this) {
 
 @Composable
 internal fun TvPlayerTitle(title: String, artists: String, tint: Color = MaterialTheme.colorScheme.onSurface) {
-    Text(title, modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE),
-        style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold,
-        maxLines = 1, color = tint)
+    Text(title, style = MaterialTheme.typography.headlineSmall.copy(
+        lineBreak = androidx.compose.ui.text.style.LineBreak.Heading,
+    ), fontWeight = FontWeight.Bold, color = tint)
     Text(artists, style = MaterialTheme.typography.bodyMedium, maxLines = 1,
         overflow = TextOverflow.Ellipsis, color = tint.copy(alpha = 0.8f))
 }
 
 @Composable
-private fun TvPlayerProgress(position: Long, duration: Long, seek: (Boolean) -> Unit, modifier: Modifier) {
+internal fun TvPlayerProgress(position: Long, duration: Long, seek: (Boolean) -> Unit, modifier: Modifier) {
     Column {
         TvSeekBar(
             progress = if (duration > 0) position.toFloat() / duration else 0f,
@@ -965,19 +935,6 @@ private fun TvPlayerOptions(
     }
 }
 
-// Keep the focus nodes and the same lyric list mounted while the controls recede.
-@Composable
-private fun TvSplitControls(opacity: Float, content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
-    Column(
-        Modifier.fillMaxWidth().graphicsLayer { alpha = opacity; clip = true }.layout { measurable, constraints ->
-            val placeable = measurable.measure(constraints)
-            layout(placeable.width, (placeable.height * opacity).toInt().coerceAtLeast(1)) { placeable.placeRelative(0, 0) }
-        },
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-        content = content,
-    )
-}
-
 private fun TvPlayerPresentation.contentChoices() = buildList {
     if (canChooseVideo) add(TvContent.Video to R.string.tv_video)
     if (hasLyrics) add(TvContent.Lyrics to R.string.lyrics)
@@ -1076,12 +1033,15 @@ private fun TvFullscreenPanel(
     queue: @Composable () -> Unit,
 ) {
     Surface(
-        modifier = if (overlay == TvPlayerOverlay.Content) modifier.width(196.dp)
-            else modifier.padding(20.dp).width(if (overlay == TvPlayerOverlay.Captions) 240.dp else 350.dp),
-        color = MaterialTheme.colorScheme.surface,
-        shape = RoundedCornerShape(10.dp),
+        modifier = if (overlay == TvPlayerOverlay.Content) modifier.width(196.dp).tvArrive(overlay, y = 6.dp)
+            else modifier.padding(20.dp).width(if (overlay == TvPlayerOverlay.Captions) 240.dp else 350.dp)
+                .tvArrive(overlay, x = 12.dp),
+        color = Color.Transparent,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        shape = TvShape.panel,
     ) {
-        Column(Modifier.padding(12.dp).focusGroup(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(Modifier.tvPanelGlass(MaterialTheme.colorScheme.surface).padding(12.dp).focusGroup(),
+            verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(
                 stringResource(when (overlay) {
                     TvPlayerOverlay.Content -> R.string.tv_player_content
