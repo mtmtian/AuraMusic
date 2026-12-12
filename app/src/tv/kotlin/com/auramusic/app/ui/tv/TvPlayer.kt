@@ -382,7 +382,7 @@ fun TvPlayerScreen(
         qualityJob?.cancel()
     }
     val hasOnlyQueue = track == null && presentation.hasQueue
-    LaunchedEffect(full, track != null, hasOnlyQueue) {
+    LaunchedEffect(trackKey, full, track != null, hasOnlyQueue) {
         if (!full) overlay = null
         withFrameNanos { }
         if (overlay == null && !splitPaneFocused && !timerOpen) primaryStart.requestFocus()
@@ -606,7 +606,9 @@ fun TvPlayerScreen(
                         )
                     }
                 }
-            } else {
+            } else key(trackKey) {
+                // A focused Queue tab belongs to this occurrence. Reusing its focus node on
+                // the next song would treat its incoming lyrics as a manual browsing session.
                 BoxWithConstraints(Modifier.fillMaxSize().padding(horizontal = TvSpacing.safeHorizontal, vertical = TvSpacing.safeVertical)) {
                     val leftWidth = (maxWidth * 0.31f).coerceAtMost(264.dp)
                     val coverSize = minOf(leftWidth, (maxHeight - 166.dp).coerceAtLeast(70.dp))

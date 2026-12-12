@@ -136,6 +136,19 @@ class TvPlayerPresentationTest {
     }
 
     @Test
+    fun newOccurrenceAfterManualQueueUsesFreshLyricsEvenWhenTheMediaIdRepeats() {
+        val queue = track.choose(TvContent.Queue)
+        val browsing = TvPlayerFullscreenState(queue.track).choose(TvContent.Queue)
+        val next = queue.trackChanged("song", newOccurrence = true)
+        val ready = next.videoResult(next.videoRequest, TvVideoAvailability.Unavailable)
+            .lyricsResult(next.lyricsRequest, TvLyricsAvailability.Synced)
+        assertFalse(browsing.visible(ready))
+        val fresh = TvPlayerFullscreenState(ready.track)
+        assertTrue(fresh.visible(ready))
+        assertFalse(fresh.visible(ready, userBrowsing = true))
+    }
+
+    @Test
     fun lateLyricsDoNotDisplacePlayingVideo() {
         val video = track.withVideo()
         assertEquals(TvContent.Video, video.lyricsResult(video.lyricsRequest, TvLyricsAvailability.Plain).content)
