@@ -472,32 +472,6 @@ enum class TvSection(val label: Int) {
           }
       }
 
-      // Fetch video in background even without opening the player, so when the
-      // user later opens the player the video is already playing (not just audio).
-      // This makes home taps behave like search — video mode is enabled via the
-      // WatchEndpoint flow even when TvPlayer isn't composed.
-      val (videoModeBackgroundPref, _) = rememberPreference(com.auramusic.app.constants.VideoModeEnabledKey, true)
-      LaunchedEffect(currentMediaMetadata?.id, videoModeBackgroundPref) {
-          val metadata = currentMediaMetadata ?: return@LaunchedEffect
-          val pc = playerConnection ?: return@LaunchedEffect
-          if (!videoModeBackgroundPref) return@LaunchedEffect
-          if (!metadata.isVideoSong) return@LaunchedEffect
-          if (pc.videoModeEnabled.value && pc.currentVideoId.value != null) return@LaunchedEffect
-          kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-              try {
-                  kotlinx.coroutines.delay(400)
-                  val currentId = pc.mediaMetadata.value?.id
-                  if (currentId != metadata.id) return@withContext
-                  if (pc.videoModeEnabled.value) return@withContext
-                  val available = pc.service.checkVideoAvailability(metadata.id)
-                  val currentId2 = pc.mediaMetadata.value?.id
-                  if (currentId2 == metadata.id && available) {
-                      pc.enableVideoMode(true)
-                  }
-              } catch (_: Exception) {}
-          }
-      }
-
       // Handle keyboard shortcuts for TV remote
       val onPreviewKeyEvent: (androidx.compose.ui.input.key.KeyEvent) -> Boolean = { event ->
           if (event.type == KeyEventType.KeyDown) {

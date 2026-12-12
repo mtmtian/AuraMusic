@@ -5,7 +5,6 @@
 
 package com.auramusic.app.ui.tv
 
-import android.content.Context
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.verticalScroll
@@ -102,7 +101,6 @@ import com.auramusic.app.extensions.toMediaItem
 import com.auramusic.app.playback.PlayerConnection
 import com.auramusic.app.playback.queues.ListQueue
 import com.auramusic.app.ui.component.AuraCanvasImage
-import com.auramusic.app.video.VideoPlaybackManager
 import com.auramusic.app.viewmodels.LibraryAlbumsViewModel
 import com.auramusic.app.viewmodels.LibraryArtistsViewModel
 import com.auramusic.app.viewmodels.LibraryPlaylistsViewModel
@@ -518,7 +516,6 @@ private fun TvDetailLayout(
     extraContent: androidx.compose.foundation.lazy.LazyListScope.() -> Unit = {},
 ) {
     val entryFocus = focusRequester ?: remember { FocusRequester() }
-    val songContext = LocalContext.current
     val navigator = LocalTvNavigator.current
     val listState = rememberLazyListState()
     val visit = LocalTvFocusVisit.current
@@ -579,7 +576,7 @@ private fun TvDetailLayout(
                         isCurrent = nowPlaying?.id == song.id,
                         onClick = {
                             if (!TvPlayback.openCurrent(playerConnection, navigator, song.id)) {
-                                playerConnection.playDisplaySong(song, songContext, null, displaySongs)
+                                playerConnection.playAll(displaySongs, playAllTitle, startIndex = index)
                             }
                         },
                         modifier = Modifier.tvFocusItem(trackKeys[index], index),
@@ -615,129 +612,18 @@ private fun SongRowItem(
     )
 }
 
-private fun PlayerConnection?.playDisplaySong(
-    displaySong: DisplaySong,
-    context: Context,
-    navigator: TvNavigator?,
-    collection: List<DisplaySong> = emptyList(),
+private fun PlayerConnection?.playAll(
+    displaySongs: List<DisplaySong>,
+    title: String?,
+    startIndex: Int = 0,
 ) {
-    if (this == null) return
-    // A song picked from a playlist or album plays that playlist or album from this song
-    // on, instead of a queue of its own. Videos in the list are played as videos.
-    if (collection.size > 1 && isVideoRow(displaySong)) {
-        // Playlist songs usually arrive without an album, which is what makes them videos
-        // here. They are still the playlist: it becomes the video queue, in its own order
-        // and with this song where it stands, instead of a page of recommendations.
-        TvPlayback.playVideo(
-            context = context,
-            navigator = navigator,
-            videoId = displaySong.id,
-            title = displaySong.title,
-            channelName = displaySong.artists,
-            queue = collection.map {
-                com.auramusic.app.video.VideoPlaybackManager.RecommendationItem(
-                    videoId = it.id,
-                    title = it.title,
-                    channelName = it.artists,
-                    thumbnail = it.thumbnailUrl,
-                    durationText = it.duration,
-                )
-            },
-        )
-        return
-    }
-    if (collection.size > 1 && !isVideoRow(displaySong)) {
-        val playable = collection.filterNot { isVideoRow(it) }
-        val start = playable.indexOfFirst { it === displaySong }.takeIf { it >= 0 }
-            ?: playable.indexOfFirst { it.id == displaySong.id }
-        if (start >= 0) {
-            playQueue(
-                ListQueue(
-                    title = null,
-                    items = playable.map {
-                        when (it) {
-                            is DisplaySong.LocalSong -> it.song.toMediaItem()
-                            is DisplaySong.YouTubeSong -> it.songItem.toMediaItem()
-                        }
-                    },
-                    startIndex = start,
-                ),
-            )
-            return
+    if (this == null || startIndex !in displaySongs.indices) return
+    // Use the displayed order, including repeated items and video songs.
+    val items = displaySongs.map { row ->
+        when (row) {
+            is DisplaySong.LocalSong -> row.song.toMediaItem()
+            is DisplaySong.YouTubeSong -> row.songItem.toMediaItem()
         }
     }
-    when (displaySong) {
-        is DisplaySong.LocalSong -> {
-            // A video song in the library is the same video as any other, and it is
-            // the answer before playback starts rather than something discovered
-            // halfway through it.
-            if (displaySong.song.song.isVideo) {
-                TvPlayback.playVideo(
-                    context = context,
-                    navigator = navigator,
-                    videoId = displaySong.id,
-                    title = displaySong.title,
-                    channelName = displaySong.artists,
-                )
-            } else {
-                playQueue(
-                    ListQueue(
-                        title = displaySong.song.song.title,
-                        items = listOf(displaySong.song.toMediaItem()),
-                        startIndex = 0,
-                    ),
-                )
-            }
-        }
-        is DisplaySong.YouTubeSong -> {
-            // Decided in one place with every other shelf, which is what makes a
-            // video a video here as it is on the artist screen. This row is what the
-            // home shelves, playlists and search results all use, and it went
-            // straight to the music queue - so those were the surfaces where a video
-            // arrived as sound first and a picture afterwards, if at all.
-            if (TvPlayback.isVideo(displaySong.songItem)) {
-                TvPlayback.playVideo(
-                    context = context,
-                    navigator = navigator,
-                    videoId = displaySong.id,
-                    title = displaySong.title,
-                    channelName = displaySong.artists,
-                )
-            } else {
-                playQueue(com.auramusic.app.playback.queues.YouTubeQueue(
-                    com.auramusic.innertube.models.WatchEndpoint(videoId = displaySong.songItem.id)
-                ))
-            }
-        }
-    }
+    playQueue(ListQueue(title = title, items = items, startIndex = startIndex))
 }
-
-private fun isVideoRow(displaySong: DisplaySong): Boolean = when (displaySong) {
-    is DisplaySong.LocalSong -> displaySong.song.song.isVideo
-    is DisplaySong.YouTubeSong -> TvPlayback.isVideo(displaySong.songItem)
-}
-
-private fun PlayerConnection?.playAll(displaySongs: List<DisplaySong>, title: String?) {
-    if (this == null || displaySongs.isEmpty()) return
-
-    val localSongs = displaySongs.filterIsInstance<DisplaySong.LocalSong>().map { it.song }
-    val ytSongs = displaySongs.filterIsInstance<DisplaySong.YouTubeSong>().map { it.songItem }
-
-    if (localSongs.isNotEmpty()) {
-        // If we have local songs, play them
-        playQueue(
-            ListQueue(
-                title = title,
-                items = localSongs.map { it.toMediaItem() },
-                startIndex = 0,
-            ),
-        )
-    } else if (ytSongs.isNotEmpty()) {
-        // If we only have YouTube songs, play the first one
-        playQueue(com.auramusic.app.playback.queues.YouTubeQueue(
-            com.auramusic.innertube.models.WatchEndpoint(videoId = ytSongs.first().id)
-        ))
-    }
-}
-
-
