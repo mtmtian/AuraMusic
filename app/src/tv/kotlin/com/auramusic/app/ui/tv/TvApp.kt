@@ -1193,12 +1193,13 @@ fun TvLibraryScreen(
     val current by playerConnection?.mediaMetadata?.collectAsState() ?: remember { mutableStateOf(null) }
     val tabFocus = focusRequester ?: remember { FocusRequester() }
 
-    fun playLiked(shuffle: Boolean) {
+    fun playLiked(shuffle: Boolean, startIndex: Int = 0) {
         val tracks = if (remote.isEmpty()) songs.map { it.toMediaItem() }
             else remote.filterIsInstance<SongItem>().map { it.toMediaItem() }
         if (tracks.isEmpty() || playerConnection == null) return
         playerConnection.playQueue(ListQueue(
             title = tvContext.getString(R.string.liked_songs), items = if (shuffle) tracks.shuffled() else tracks,
+            startIndex = startIndex,
         ))
         navigator.navigate(TvDestination.Player)
     }
@@ -1247,7 +1248,11 @@ fun TvLibraryScreen(
             }
             if (remote.isEmpty() && local.isNotEmpty()) Text("On this device")
         }
-        if (entries.isNotEmpty()) {
+        if (entries.isEmpty()) {
+            restoreTvFocusGroup(section, keys, listState, ready = !enabled || state.failed || state.complete) {
+                if (!runCatching { tabFocus.requestFocus() }.getOrDefault(false)) onNavigateUp?.invoke()
+            }
+        } else {
             if (tab == 0) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 TvPrimaryButton(stringResource(R.string.play_all)) { playLiked(false) }
                 TvSecondaryButton(stringResource(R.string.shuffle)) { playLiked(true) }
@@ -1267,7 +1272,7 @@ fun TvLibraryScreen(
                                 if (item is SongItem) {
                                     TvTrackRow(item.title, item.tvSubtitle, item.thumbnail, item.tvMetadata,
                                         item.id == current?.id, modifier.width(408.dp)) {
-                                        TvPlayback.playVideoOrSong(playerConnection, navigator, item)
+                                        if (!TvPlayback.openCurrent(playerConnection, navigator, item.id)) playLiked(false, ordinal)
                                     }
                                 } else if (item is YTItem) {
                                     YouTubeMediaCard(item, { handleYTSearchItemClick(tvContext, item, playerConnection, navigator) },
@@ -1277,7 +1282,9 @@ fun TvLibraryScreen(
                                         item.title, item.artists.joinToString(", ") { it.name }, item.thumbnailUrl,
                                         item.song.duration.takeIf { it > 0 }?.let { makeTimeString(it * 1000L) },
                                         item.id == current?.id, modifier.width(408.dp),
-                                    ) { handleSearchItemClick(item, playerConnection, navigator) }
+                                    ) {
+                                        if (!TvPlayback.openCurrent(playerConnection, navigator, item.id)) playLiked(false, ordinal)
+                                    }
                                 } else if (item is LocalItem) {
                                     TvSearchLibraryTile(item, modifier) { handleSearchItemClick(item, playerConnection, navigator) }
                                 }

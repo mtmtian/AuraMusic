@@ -542,8 +542,18 @@ private fun TvDetailLayout(
         if (!runCatching { entryFocus.requestFocus() }.getOrDefault(false)) onNavigateUp?.invoke()
     }
     val nowPlaying by playerConnection?.mediaMetadata?.collectAsState(null) ?: remember { mutableStateOf(null) }
-    val currentIndex by playerConnection?.currentWindowIndex?.collectAsState() ?: remember { mutableStateOf(-1) }
+    val currentIndex by playerConnection?.currentMediaItemIndex?.collectAsState() ?: remember { mutableStateOf(-1) }
     val repeats = remember(displaySongs) { displaySongs.groupingBy { it.id }.eachCount().filterValues { it > 1 }.keys }
+    // currentWindowIndex follows shuffle order. A row's ordinal belongs to the original timeline.
+    val queue by playerConnection?.queueWindows?.collectAsState() ?: remember { mutableStateOf(emptyList()) }
+    fun sameOccurrence(index: Int): Boolean = displaySongs[index].id !in repeats ||
+        playerConnection?.player?.let { player ->
+            player.currentMediaItemIndex == index && player.mediaItemCount == displaySongs.size &&
+                displaySongs.indices.all { player.getMediaItemAt(it).mediaId == displaySongs[it].id }
+        } == true
+    val markedIndex = remember(queue, currentIndex, nowPlaying, displaySongs) {
+        currentIndex.takeIf { it in displaySongs.indices && sameOccurrence(it) }
+    }
     val focusShelf = displaySongs.isEmpty() && hasShelves && accountSaved
     LaunchedEffect(loading, displaySongs.isNotEmpty(), focusShelf) {
         if (visit?.pending == null && visit?.usedRemote != true) {
@@ -600,13 +610,9 @@ private fun TvDetailLayout(
                 itemsIndexed(displaySongs, key = { index, _ -> trackKeys[index].lazyKey }) { index, song ->
                     SongRowItem(
                         displaySong = song,
-                        isCurrent = nowPlaying?.id == song.id && (song.id !in repeats || currentIndex == index),
+                        isCurrent = nowPlaying?.id == song.id && (song.id !in repeats || markedIndex == index),
                         onClick = {
-                            val sameOccurrence = song.id !in repeats || playerConnection?.player?.let { player ->
-                                player.currentMediaItemIndex == index && player.mediaItemCount == displaySongs.size &&
-                                    displaySongs.indices.all { player.getMediaItemAt(it).mediaId == displaySongs[it].id }
-                            } == true
-                            if (!sameOccurrence || !TvPlayback.openCurrent(playerConnection, navigator, song.id)) {
+                            if (!sameOccurrence(index) || !TvPlayback.openCurrent(playerConnection, navigator, song.id)) {
                                 playerConnection.playAll(displaySongs, playAllTitle, startIndex = index)
                                 if (playerConnection != null) navigator.navigate(TvDestination.Player)
                             }

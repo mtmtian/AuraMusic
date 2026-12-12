@@ -39,13 +39,19 @@ object TvPlayback {
         when (item) {
             is SongItem -> playVideoOrSong(playerConnection, navigator, item)
             is EpisodeItem -> {
-                if (openCurrent(playerConnection, navigator, item.id)) return
                 if (context.dataStore.get(VideoModeEnabledKey, true)) {
-                    VideoPlaybackManager.playWithDetails(context, item.id, item.title, item.author?.name.orEmpty())
-                } else {
-                    playerConnection?.playQueue(YouTubeQueue(WatchEndpoint(videoId = item.id), item.toMediaMetadata()))
+                    val sameSession = VideoPlaybackManager.uiState.value.session?.videoId == item.id
+                    if (sameSession && playerConnection?.guestVideoActive?.value == true) {
+                        resumeSelected(playerConnection)
+                    } else {
+                        playerConnection?.player?.pause()
+                        VideoPlaybackManager.playWithDetails(context, item.id, item.title, item.author?.name.orEmpty())
+                    }
+                    navigator?.navigate(TvDestination.Player, item)
+                } else if (!openCurrent(playerConnection, navigator, item.id) && playerConnection != null) {
+                    playerConnection.playQueue(YouTubeQueue(WatchEndpoint(videoId = item.id), item.toMediaMetadata()))
+                    navigator?.navigate(TvDestination.Player)
                 }
-                navigator?.navigate(TvDestination.Player)
             }
             else -> return
         }

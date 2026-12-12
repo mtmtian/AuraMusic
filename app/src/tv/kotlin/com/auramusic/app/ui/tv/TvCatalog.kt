@@ -70,8 +70,14 @@ internal data class TvFeedState(
     val failed: Boolean = false,
     val loaded: Boolean = false,
     val seen: Set<String> = emptySet(),
+    val previousIds: Set<String> = emptySet(),
 ) {
     val complete get() = loaded && !loading && !failed && next == null
+    // A known positive survives pagination and a failed refresh, scoped to this account.
+    fun containsSaved(id: String) = id in previousIds || rows.any { row -> row.items.any { it.id == id } }
+
+    fun refreshing() = TvFeedState(previousIds = previousIds + rows.flatMap { row -> row.items.map { it.id } })
+
     // Never represent an in-flight or truncated collection as the whole playlist.
     fun completeItems() = if (complete) rows.flatMap { it.items }.distinctBy { it.id } else emptyList()
 }
@@ -81,6 +87,7 @@ internal fun TvFeedState.append(page: TvPage): TvFeedState {
     return TvFeedState(
         rows = rows + page.rows, next = page.next, loaded = true,
         seen = if (next == null) seen else seen + next,
+        previousIds = if (page.next == null) emptySet() else previousIds,
     )
 }
 
@@ -101,7 +108,7 @@ internal class TvCatalog(val session: TvSession, private val scope: CoroutineSco
     }
 
     fun saved(feed: TvFeed, id: String): Boolean =
-        session.authenticated(feed) && get(feed).completeItems().any { it.id == id }
+        session.authenticated(feed) && get(feed).containsSaved(id)
 
     fun refreshLibrary() {
         TvFeed.entries.filter { it != TvFeed.Home }.forEach { load(it, refresh = true) }
@@ -111,7 +118,7 @@ internal class TvCatalog(val session: TvSession, private val scope: CoroutineSco
         if (feed != TvFeed.Home && !session.authenticated(feed)) return
         val old = get(feed)
         if (old.loading || more && old.next == null || !more && old.loaded && !refresh) return
-        val start = if (more) old else TvFeedState()
+        val start = if (more) old else old.refreshing()
         feeds[feed] = start.copy(loading = true, failed = false)
         scope.launch {
             try {

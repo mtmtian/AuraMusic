@@ -42,6 +42,32 @@ class TvFeedbackTest {
         assertEquals(3, items.size)
     }
 
+    @Test fun partialLikesAreKnownButNeverOfferedAsCompleteQueues() {
+        val a = SongItem("a", "A", emptyList(), thumbnail = "fixture")
+        val partial = TvFeedState().append(TvPage(listOf(TvShelfData("LM", listOf(a))), "more"))
+            .copy(failed = true)
+        assertTrue(partial.containsSaved("a"))
+        assertFalse(partial.containsSaved("b"))
+        assertTrue(partial.completeItems().isEmpty())
+        assertTrue(partial.refreshing().copy(failed = true).containsSaved("a"))
+        assertFalse(partial.refreshing().append(TvPage(emptyList(), null)).containsSaved("a"))
+        assertFalse(TvFeedState().containsSaved("a"))
+    }
+
+    @Test fun selectedEpisodeIsRetainedBeforeGuestTakeoverAndClearedOnBack() {
+        val navigator = TvNavigator(androidx.compose.runtime.mutableStateOf(listOf(TvDestination.Search)))
+        val episode = com.auramusic.innertube.models.EpisodeItem("B", "B", null, thumbnail = "fixture")
+        navigator.navigate(TvDestination.Player, episode)
+        assertEquals(episode, navigator.pendingEpisode)
+        assertFalse(TvPlayback.matchesGuest(episode.id, "A"))
+        assertTrue(navigator.popBack())
+        assertNull(navigator.pendingEpisode)
+        assertEquals(TvDestination.Search, navigator.current)
+        navigator.navigate(TvDestination.Player, episode)
+        navigator.navigate(TvDestination.Player)
+        assertNull(navigator.pendingEpisode)
+    }
+
     @Test fun duplicateTitlesAndCycles() {
         val first = TvShelfData("Live", emptyList(), "concerts")
         val second = first.copy(source = "sessions")

@@ -288,6 +288,40 @@ fun TvPlayerScreen(
     val shuffled by pc?.shuffleModeEnabled?.collectAsState() ?: remember { mutableStateOf(false) }
     val guest by pc?.guestVideoActive?.collectAsState() ?: remember { mutableStateOf(false) }
     val videoQueueState by VideoPlaybackManager.uiState.collectAsState()
+    val navigator = LocalTvNavigator.current
+    // During a first episode load, the shared player can still contain the previous music queue.
+    val episode = navigator.pendingEpisode
+    if (episode != null) {
+        val matching = videoQueueState.session?.videoId == episode.id
+        val installed = guest && matching && videoQueueState.error == null &&
+            (TvPlayback.matchesGuest(episode.id, player?.currentMediaItem?.mediaId) || videoQueueState.isPlaying)
+        if (!installed) {
+            var timedOut by remember(episode) { mutableStateOf(false) }
+            if (pc != null && matching && videoQueueState.error == null && !timedOut) {
+                LaunchedEffect(episode) {
+                    delay(25_000L)
+                    timedOut = true
+                }
+                TvLoadingScreen()
+            } else {
+                val retryFocus = remember { FocusRequester() }
+                val context = androidx.compose.ui.platform.LocalContext.current
+                TvErrorScreen(stringResource(R.string.error_loading), focusRequester = retryFocus, onRetry = {
+                    timedOut = false
+                    pc?.player?.stop()
+                    VideoPlaybackManager.playWithDetails(context, episode.id, episode.title, episode.author?.name.orEmpty())
+                })
+                LaunchedEffect(episode) {
+                    withFrameNanos { }
+                    retryFocus.requestFocus()
+                }
+            }
+            return
+        }
+        LaunchedEffect(episode) {
+            if (navigator.pendingEpisode == episode) navigator.pendingEpisode = null
+        }
+    }
     val isPlaying = audioPlaying
     val advancing = if (guest) videoQueueState.isPlaying else audioAdvancing
     val videoQueue = if (guest) videoQueueState.tvQueue() else emptyList()
@@ -454,7 +488,6 @@ fun TvPlayerScreen(
         }
     }
 
-    val navigator = LocalTvNavigator.current
     val seek: (Boolean) -> Unit = { forward -> player?.seekWithinTvItem(forward) }
     val skip: (Boolean) -> Unit = { forward -> pc?.let { TvPlayback.skip(it, forward) } }
     val togglePlay: () -> Unit = {

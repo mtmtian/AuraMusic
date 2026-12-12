@@ -14,6 +14,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
+import com.auramusic.innertube.models.EpisodeItem
 
 /**
  * Lightweight in-memory navigation for the TV variant. Avoids pulling in
@@ -46,17 +47,22 @@ class TvNavigator(private val stack: MutableState<List<TvDestination>>) {
     val hasDetail: Boolean get() = stack.value.size > 1
     internal var closePanel by mutableStateOf<(() -> Unit)?>(null)
 
-    fun navigate(destination: TvDestination) {
+    internal var pendingEpisode by mutableStateOf<EpisodeItem?>(null)
+
+    fun navigate(destination: TvDestination, episode: EpisodeItem? = null) {
+        pendingEpisode = episode
         if (current != destination) stack.value = stack.value + destination
     }
 
     fun selectTopLevel(destination: TvDestination) {
+        pendingEpisode = null
         // Reset back-stack to a single top-level destination (Home/Library/Search/Settings).
         stack.value = listOf(destination)
     }
 
     fun popBack(): Boolean {
         return if (stack.value.size > 1) {
+            pendingEpisode = null
             stack.value = stack.value.dropLast(1)
             true
         } else {
