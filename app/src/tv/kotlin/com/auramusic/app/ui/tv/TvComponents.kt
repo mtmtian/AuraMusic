@@ -137,14 +137,14 @@ internal fun TvMediaTile(
                 Icon(
                     Icons.Filled.GraphicEq, stringResource(R.string.now_playing),
                     modifier = Modifier.align(Alignment.BottomStart).background(TvFocusInk).padding(3.dp).size(18.dp),
-                    tint = Color(0xFF3FE3CB),
+                    tint = TvPlayingText,
                 )
             }
         }
         Text(
             title, Modifier.padding(start = 3.dp, top = 3.dp, end = 3.dp),
             color = if (current) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onBackground,
-            style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
         if (subtitle.isNotBlank()) {
             Text(
@@ -171,7 +171,7 @@ internal fun TvTrackRow(
     var focused by remember { mutableStateOf(false) }
     val secondary = if (focused) Color(0xFF44546A) else MaterialTheme.colorScheme.onSurfaceVariant
     val foreground = when {
-        current && focused -> Color(0xFF006A5C)
+        current && focused -> TvPlayingOnFocus
         current -> MaterialTheme.colorScheme.primary
         focused -> TvFocusInk
         else -> MaterialTheme.colorScheme.onSurface
@@ -194,7 +194,7 @@ internal fun TvTrackRow(
             index.toString(), Modifier.width(18.dp), color = secondary, style = MaterialTheme.typography.bodySmall,
         )
         Column(Modifier.weight(1f)) {
-            Text(title, color = foreground, style = MaterialTheme.typography.bodyMedium, maxLines = if (focused) 2 else 1, overflow = TextOverflow.Ellipsis)
+            Text(title, color = foreground, style = MaterialTheme.typography.titleSmall, maxLines = if (focused) 2 else 1, overflow = TextOverflow.Ellipsis)
             Text(subtitle, color = secondary, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         if (explicit) Icon(painterResource(R.drawable.explicit), "Explicit", Modifier.size(14.dp), tint = secondary)
@@ -287,15 +287,22 @@ internal fun TvTab(
     label: String,
     selected: Boolean,
     modifier: Modifier = Modifier,
+    onGlass: Boolean = false,
     onClick: () -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(6.dp)
+    val foreground = when {
+        focused -> TvFocusInk
+        onGlass -> if (selected) TvFocusFill else TvSecondaryText
+        selected -> MaterialTheme.colorScheme.onSurface
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
     Button(
         onClick = onClick,
         colors = ButtonDefaults.buttonColors(
             containerColor = if (focused) TvFocusFill else Color.Transparent,
-            contentColor = if (focused) TvFocusInk else MaterialTheme.colorScheme.onSurface,
+            contentColor = foreground,
         ),
         shape = shape,
         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 3.dp),
@@ -306,10 +313,10 @@ internal fun TvTab(
             .tvFocusBorder(focused, shape),
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(label, maxLines = 1)
+            Text(label, style = MaterialTheme.typography.titleSmall, maxLines = 1)
             Box(
                 Modifier.width(24.dp).height(3.dp).background(
-                    if (selected) (if (focused) TvFocusInk else MaterialTheme.colorScheme.onSurface) else Color.Transparent,
+                    if (selected) foreground else Color.Transparent,
                 ),
             )
         }
