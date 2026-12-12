@@ -306,11 +306,17 @@ fun TvPlayerScreen(
             } else {
                 val retryFocus = remember { FocusRequester() }
                 val context = androidx.compose.ui.platform.LocalContext.current
-                TvErrorScreen(stringResource(R.string.error_loading), focusRequester = retryFocus, onRetry = {
+                val retry: () -> Unit = {
+                    navigator.retryPendingEpisode = null
                     timedOut = false
                     pc?.player?.stop()
                     VideoPlaybackManager.playWithDetails(context, episode.id, episode.title, episode.author?.name.orEmpty())
-                })
+                }
+                DisposableEffect(navigator, episode, pc) {
+                    navigator.retryPendingEpisode = retry
+                    onDispose { navigator.retryPendingEpisode = null }
+                }
+                TvErrorScreen(stringResource(R.string.error_loading), focusRequester = retryFocus, onRetry = retry)
                 LaunchedEffect(episode) {
                     withFrameNanos { }
                     retryFocus.requestFocus()

@@ -229,7 +229,7 @@ enum class TvSection(val label: Int) {
  */
  @OptIn(ExperimentalComposeUiApi::class)
  @Composable
- fun TvApp(playerConnection: PlayerConnection?) {
+ fun TvApp(playerConnection: PlayerConnection?, navigator: TvNavigator = rememberTvNavigator()) {
      val windowInfo = LocalWindowInfo.current
      val inputMode = LocalInputModeManager.current
      LaunchedEffect(windowInfo, inputMode) {
@@ -237,7 +237,6 @@ enum class TvSection(val label: Int) {
          if (inputMode.inputMode == InputMode.Touch) inputMode.requestInputMode(InputMode.Keyboard)
      }
      val sectionState = remember { mutableStateOf<TvSection>(TvSection.HOME) }
-     val navigator = rememberTvNavigator()
      val currentDestination = navigator.current
      val focusVisit = rememberTvFocusVisit(sectionState.value, currentDestination)
      val pageState = rememberSaveableStateHolder()
@@ -423,8 +422,11 @@ enum class TvSection(val label: Int) {
              }
         }
 
+       // A home personalization change must not invalidate this account's library.
+       val homeCatalog = rememberTvCatalog(home = true)
        val catalog = rememberTvCatalog()
        CompositionLocalProvider(
+           LocalTvHomeCatalog provides homeCatalog,
            LocalTvCatalog provides catalog,
            LocalTvNavigator provides navigator,
            LocalTvFocusVisit provides focusVisit,
@@ -850,7 +852,7 @@ fun TvHomeScreen(
     // `context` here is the navigator's own function, so the screen's context is
     // taken under a name that does not shadow it.
     val tvContext = LocalContext.current
-    val catalog = LocalTvCatalog.current ?: return
+    val catalog = LocalTvHomeCatalog.current ?: return
     val feed = catalog[TvFeed.Home]
     LaunchedEffect(catalog) { catalog.load(TvFeed.Home) }
     val isLoading = !feed.loaded && !feed.failed
@@ -1163,11 +1165,11 @@ fun TvLibraryScreen(
     val catalog = LocalTvCatalog.current ?: return
     val database = LocalDatabase.current
     val playlistsViewModel: LibraryPlaylistsViewModel = hiltViewModel()
-    val liked by remember(database) { database.likedSongs(SongSortType.CREATE_DATE, true) }.collectAsState(emptyList())
-    val artists by remember(database) { database.artistsBookmarked(ArtistSortType.CREATE_DATE, true) }.collectAsState(emptyList())
-    val albums by remember(database) { database.albumsLiked(AlbumSortType.CREATE_DATE, true) }.collectAsState(emptyList())
+    val liked by remember(database) { database.likedSongs(SongSortType.CREATE_DATE, true) }.collectAsState(initial = null)
+    val artists by remember(database) { database.artistsBookmarked(ArtistSortType.CREATE_DATE, true) }.collectAsState(initial = null)
+    val albums by remember(database) { database.albumsLiked(AlbumSortType.CREATE_DATE, true) }.collectAsState(initial = null)
     val playlists by playlistsViewModel.allPlaylists.collectAsState()
-    val songs = catalog.session.filterLocal(liked)
+    val songs = catalog.session.filterLocal(liked.orEmpty())
 
     val tabs = listOf(R.string.liked_songs, R.string.playlists, R.string.artists, R.string.albums)
     var tab by rememberSaveable { mutableStateOf(0) }
@@ -1178,9 +1180,16 @@ fun TvLibraryScreen(
     val local: List<LocalItem> = when (feed) {
         TvFeed.Likes -> songs
         TvFeed.Playlists -> playlists
-        TvFeed.Artists -> artists
-        else -> albums.filterExplicitAlbums(catalog.session.explicit)
+        TvFeed.Artists -> artists.orEmpty()
+        else -> albums.orEmpty().filterExplicitAlbums(catalog.session.explicit)
     }
+    val localReady = when (feed) {
+        TvFeed.Likes -> liked != null
+        TvFeed.Artists -> artists != null
+        TvFeed.Albums -> albums != null
+        else -> true // The retained playlist ViewModel supplies its last snapshot.
+    }
+    val ready = (!enabled || state.failed || state.complete) && (remote.isNotEmpty() || localReady)
     val entries: List<Any> = if (remote.isEmpty()) local else remote
     val visit = LocalTvFocusVisit.current
     val listState = key(tab) { rememberLazyListState() }
@@ -1244,12 +1253,13 @@ fun TvLibraryScreen(
                     }
                 }
                 !state.loaded || state.loading || state.next != null -> Text(stringResource(R.string.tv_loading))
+                remote.isEmpty() && !localReady -> Text(stringResource(R.string.tv_loading))
                 remote.isEmpty() -> Text(stringResource(R.string.tv_library_empty))
             }
             if (remote.isEmpty() && local.isNotEmpty()) Text("On this device")
         }
         if (entries.isEmpty()) {
-            restoreTvFocusGroup(section, keys, listState, ready = !enabled || state.failed || state.complete) {
+            restoreTvFocusGroup(section, keys, listState, ready = ready) {
                 if (!runCatching { tabFocus.requestFocus() }.getOrDefault(false)) onNavigateUp?.invoke()
             }
         } else {
@@ -1262,7 +1272,7 @@ fun TvLibraryScreen(
                 val columns = ((maxWidth + 8.dp) / (cell + 8.dp)).toInt().coerceAtLeast(1)
                 val groups = entries.chunked(columns)
                 restoreTvFocusGroup(section, keys, listState, columns = columns,
-                    ready = !enabled || state.failed || state.complete)
+                    ready = ready)
                 LazyColumn(state = listState, verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     itemsIndexed(groups, key = { index, _ -> keys[index * columns].lazyKey }) { index, group ->
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

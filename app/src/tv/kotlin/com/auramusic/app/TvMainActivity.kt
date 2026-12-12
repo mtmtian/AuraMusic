@@ -58,6 +58,8 @@ import com.auramusic.app.ui.screens.settings.DarkMode
 import com.auramusic.app.ui.tv.KeepProjectorWindowImmersive
 import com.auramusic.app.ui.tv.TvApp
 import com.auramusic.app.ui.tv.TvPlayback
+import com.auramusic.app.ui.tv.TvNavigator
+import com.auramusic.app.ui.tv.TvDestination
 import com.auramusic.app.ui.tv.TvProjectorTheme
 import com.auramusic.app.ui.tv.hideProjectorSystemBars
 import com.auramusic.app.ui.tv.isInitialTvPress
@@ -121,6 +123,7 @@ class TvMainActivity : ComponentActivity() {
     private val playerConnectionFlow = MutableStateFlow<PlayerConnection?>(null)
     private var serviceBound = false
     private var handledMediaId: String? = null
+    private val tvNavigator = TvNavigator(androidx.compose.runtime.mutableStateOf(listOf(TvDestination.Home)))
 
     private val serviceConnection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
@@ -242,7 +245,7 @@ class TvMainActivity : ComponentActivity() {
                       LocalPlayerConnection provides playerConnection
                   ) {
                       TvProjectorTheme(useDarkTheme, pureBlack, themeColor, fontScale / 1.15f * uiScale) {
-                          TvApp(playerConnection = playerConnection)
+                          TvApp(playerConnection = playerConnection, navigator = tvNavigator)
                       }
                   }
               }
@@ -265,7 +268,9 @@ class TvMainActivity : ComponentActivity() {
             else -> return super.dispatchKeyEvent(event)
         }
         if (isInitialTvPress(event.action == android.view.KeyEvent.ACTION_DOWN, event.repeatCount)) {
-            action()
+            val play = event.keyCode == android.view.KeyEvent.KEYCODE_MEDIA_PLAY ||
+                event.keyCode == android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE
+            if (!tvNavigator.handleEpisodeKey(play)) action()
         }
         return true
     }

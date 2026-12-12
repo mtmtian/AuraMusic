@@ -5,6 +5,8 @@ import com.auramusic.app.constants.*
 import com.auramusic.innertube.models.AlbumItem
 import com.auramusic.innertube.models.SongItem
 import com.auramusic.innertube.models.response.BrowseResponse
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.toList
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.*
@@ -54,13 +56,35 @@ class TvFeedbackTest {
         assertFalse(TvFeedState().containsSaved("a"))
     }
 
+    @Test fun homeAndSyncSwitchesInvalidateOnlyTheirOwnFeed() = kotlinx.coroutines.runBlocking {
+        val account = preferencesOf(InnerTubeCookieKey to "SAPISID=fixture")
+        val homeOff = preferencesOf(InnerTubeCookieKey to "SAPISID=fixture", UseLoginForBrowse to false)
+        val syncOff = preferencesOf(InnerTubeCookieKey to "SAPISID=fixture", YtmSyncKey to false)
+        val signedOut = preferencesOf()
+        val homeChange = flowOf(account, homeOff, signedOut)
+        val libraryChange = flowOf(account, syncOff, signedOut)
+        assertEquals(listOf(account, signedOut), homeChange.distinctUntilChangedBySession(home = false).toList())
+        assertEquals(listOf(account, homeOff, signedOut), homeChange.distinctUntilChangedBySession(home = true).toList())
+        assertEquals(listOf(account, signedOut), libraryChange.distinctUntilChangedBySession(home = true).toList())
+        assertEquals(listOf(account, syncOff, signedOut), libraryChange.distinctUntilChangedBySession(home = false).toList())
+    }
+
     @Test fun selectedEpisodeIsRetainedBeforeGuestTakeoverAndClearedOnBack() {
         val navigator = TvNavigator(androidx.compose.runtime.mutableStateOf(listOf(TvDestination.Search)))
         val episode = com.auramusic.innertube.models.EpisodeItem("B", "B", null, thumbnail = "fixture")
         navigator.navigate(TvDestination.Player, episode)
         assertEquals(episode, navigator.pendingEpisode)
         assertFalse(TvPlayback.matchesGuest(episode.id, "A"))
+        var retries = 0
+        assertTrue(navigator.handleEpisodeKey(play = true))
+        navigator.retryPendingEpisode = { retries++ }
+        assertTrue(navigator.handleEpisodeKey(play = false))
+        assertEquals(0, retries)
+        assertTrue(navigator.handleEpisodeKey(play = true))
+        assertEquals(1, retries)
         assertTrue(navigator.popBack())
+        assertFalse(navigator.handleEpisodeKey(play = true))
+        assertNull(navigator.retryPendingEpisode)
         assertNull(navigator.pendingEpisode)
         assertEquals(TvDestination.Search, navigator.current)
         navigator.navigate(TvDestination.Player, episode)

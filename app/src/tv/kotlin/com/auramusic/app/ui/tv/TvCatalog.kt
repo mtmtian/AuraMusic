@@ -156,13 +156,14 @@ internal suspend fun tvLikedPage(fetch: suspend (String) -> TvPage): TvPage {
     return fetch("LM")
 }
 
+internal val LocalTvHomeCatalog = staticCompositionLocalOf<TvCatalog?> { null }
 internal val LocalTvCatalog = staticCompositionLocalOf<TvCatalog?> { null }
 
 @Composable
-internal fun rememberTvCatalog(): TvCatalog? {
+internal fun rememberTvCatalog(home: Boolean = false): TvCatalog? {
     val context = LocalContext.current.applicationContext
-    val flow = remember(context) {
-        context.dataStore.data.distinctUntilChangedBySession().map { TvSession(it) }
+    val flow = remember(context, home) {
+        context.dataStore.data.distinctUntilChangedBySession(home).map { TvSession(it) }
     }
     val session by flow.collectAsState(initial = null)
     return key(session) {
@@ -171,11 +172,12 @@ internal fun rememberTvCatalog(): TvCatalog? {
     }
 }
 
-private fun kotlinx.coroutines.flow.Flow<Preferences>.distinctUntilChangedBySession() =
+internal fun kotlinx.coroutines.flow.Flow<Preferences>.distinctUntilChangedBySession(home: Boolean) =
     distinctUntilChanged { a, b ->
         listOf(InnerTubeCookieKey, InnerTubeOAuthTokenKey, VisitorDataKey, DataSyncIdKey, AccountChannelHandleKey)
             .all { a[it] == b[it] } &&
-            listOf(YtmSyncKey, UseLoginForBrowse, HideExplicitKey, HideVideoSongsKey).all { a[it] == b[it] }
+            listOf(if (home) UseLoginForBrowse else YtmSyncKey, HideExplicitKey, HideVideoSongsKey)
+                .all { a[it] == b[it] }
     }
 
 private val tvJson = Json { ignoreUnknownKeys = true; explicitNulls = false }

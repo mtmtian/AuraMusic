@@ -48,13 +48,23 @@ class TvNavigator(private val stack: MutableState<List<TvDestination>>) {
     internal var closePanel by mutableStateOf<(() -> Unit)?>(null)
 
     internal var pendingEpisode by mutableStateOf<EpisodeItem?>(null)
+    internal var retryPendingEpisode: (() -> Unit)? = null
+
+    // Until the selected guest source is installed, transport keys must not act on the old queue.
+    internal fun handleEpisodeKey(play: Boolean): Boolean {
+        if (pendingEpisode == null) return false
+        if (play) retryPendingEpisode?.invoke()
+        return true
+    }
 
     fun navigate(destination: TvDestination, episode: EpisodeItem? = null) {
+        retryPendingEpisode = null
         pendingEpisode = episode
         if (current != destination) stack.value = stack.value + destination
     }
 
     fun selectTopLevel(destination: TvDestination) {
+        retryPendingEpisode = null
         pendingEpisode = null
         // Reset back-stack to a single top-level destination (Home/Library/Search/Settings).
         stack.value = listOf(destination)
@@ -62,6 +72,7 @@ class TvNavigator(private val stack: MutableState<List<TvDestination>>) {
 
     fun popBack(): Boolean {
         return if (stack.value.size > 1) {
+            retryPendingEpisode = null
             pendingEpisode = null
             stack.value = stack.value.dropLast(1)
             true
