@@ -109,6 +109,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
@@ -189,6 +190,7 @@ import com.auramusic.app.ui.component.ChipsRow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlin.time.Duration.Companion.milliseconds
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
@@ -810,8 +812,14 @@ private fun TvTopBar(
     onNavigateDown: () -> Unit,
 ) {
     val visit = LocalTvFocusVisit.current
-    LaunchedEffect(section) {
-        if (acquireInitialFocus && visit?.pending == null) topBarFocus.requestFocus()
+    val windowFocused = LocalWindowInfo.current.isWindowFocused
+    var initialFocusGranted by remember(visit) { mutableStateOf(false) }
+    LaunchedEffect(visit, windowFocused) {
+        if (windowFocused && !initialFocusGranted && acquireInitialFocus &&
+            visit?.pending == null && visit?.usedRemote != true
+        ) {
+            initialFocusGranted = topBarFocus.requestFocus()
+        }
     }
     BoxWithConstraints(
         Modifier.fillMaxWidth().height(TvSpacing.barHeight)
@@ -987,10 +995,23 @@ fun TvHomeScreen(
     }
     restoreTvShelfPosition(shelves, homeListState, ready = !isLoading && !isRefreshing)
     val hasCards = shelves.any { it != "refresh" }
-    LaunchedEffect(hasCards, isLoading, visit) {
-        if ((hasCards || !isLoading) && visit?.pending == null && visit?.usedRemote != true) {
-            androidx.compose.runtime.withFrameNanos { }
-            if (visit?.usedRemote != true) runCatching { homeFocus.requestFocus() }
+    val windowFocused = LocalWindowInfo.current.isWindowFocused
+    var initialCardFocused by remember(visit) { mutableStateOf(false) }
+    LaunchedEffect(windowFocused, hasCards, isLoading, playerConnection != null, visit) {
+        if (!windowFocused || initialCardFocused || visit?.pending != null || visit?.usedRemote == true) {
+            return@LaunchedEffect
+        }
+        if (hasCards) {
+            snapshotFlow {
+                homeListState.layoutInfo.visibleItemsInfo.any { it.key != "refresh" }
+            }.first { it }
+        } else if (isLoading || playerConnection == null) {
+            return@LaunchedEffect
+        }
+        androidx.compose.runtime.withFrameNanos { }
+        if (visit?.usedRemote != true && visit?.pending == null) {
+            val granted = homeFocus.requestFocus(FocusDirection.Enter)
+            if (hasCards && granted) initialCardFocused = true
         }
     }
 
