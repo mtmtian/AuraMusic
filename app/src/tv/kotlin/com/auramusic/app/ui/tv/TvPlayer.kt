@@ -633,7 +633,8 @@ fun TvPlayerScreen(
                                     )
                                     val videoShuffled = videoQueueState.queueOrder != null
                                     val isShuffled = if (guest) videoShuffled else shuffled
-                                    val liked = song?.song?.liked == true
+                                    val remoteLike = LocalTvCatalog.current?.saved(TvFeed.Likes, track.id) == true
+                                    val liked = remoteLike || (song?.id == track.id && song?.song?.liked == true)
                                     TvPlayerOptions(
                                         Modifier.align(Alignment.CenterHorizontally).focusProperties { up = contentFocus },
                                         repeatMode = repeat,
@@ -661,7 +662,8 @@ fun TvPlayerScreen(
                                         },
                                         onTimer = { timerOpen = timer != null },
                                         onFullscreen = { fullscreenState = fullscreenState.enter() },
-                                        onLike = { pc?.toggleLike() },
+                                        onLike = if (remoteLike || guest || song?.id != track.id) null
+                                            else ({ pc?.toggleLike() }),
                                     )
                                 }
                             }
@@ -878,7 +880,7 @@ private fun TvPlayerOptions(
     onRadio: () -> Unit,
     onTimer: () -> Unit,
     onFullscreen: () -> Unit,
-    onLike: () -> Unit,
+    onLike: (() -> Unit)?,
 ) {
     val button = Modifier.focusProperties { up = upFocus }
     val active = MaterialTheme.colorScheme.primary
@@ -911,7 +913,12 @@ private fun TvPlayerOptions(
             onFullscreen, painter = painterResource(R.drawable.fullscreen),
             contentDescription = stringResource(R.string.tv_enter_fullscreen), size = 31.dp, modifier = button,
         )
-        TvPlayerControlButton(
+        if (onLike == null) {
+            if (liked) Icon(
+                painter = painterResource(R.drawable.favorite), contentDescription = stringResource(R.string.liked),
+                tint = active, modifier = Modifier.size(22.dp),
+            )
+        } else TvPlayerControlButton(
             onLike, painter = painterResource(if (liked) R.drawable.favorite else R.drawable.favorite_border),
             tint = if (liked) active else idle, contentDescription = stringResource(if (liked) R.string.action_remove_like else R.string.action_like),
             size = 31.dp, modifier = button,

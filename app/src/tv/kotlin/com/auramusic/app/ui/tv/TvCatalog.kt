@@ -302,10 +302,9 @@ internal fun BrowseResponse.libraryRows(feed: TvFeed, gridToken: String? = null)
     val own = when {
         playlistPage -> playlists.firstNotNullOfOrNull { it.continuations.tvToken() }
             ?: more?.musicPlaylistShelfContinuation?.continuations.tvToken()
-        grids.isNotEmpty() || more?.gridContinuation != null ->
-            gridToken ?: grids.firstNotNullOfOrNull { it.continuations.tvToken() }
-                ?: more?.gridContinuation?.continuations.tvToken()
-        else -> shelves.firstNotNullOfOrNull { it.continuations.tvToken() }
+        else -> gridToken ?: grids.firstNotNullOfOrNull { it.continuations.tvToken() }
+            ?: more?.gridContinuation?.continuations.tvToken()
+            ?: shelves.firstNotNullOfOrNull { it.continuations.tvToken() }
     }
     val next = actions.flatten().getContinuation() ?: entries.getContinuation() ?: own ?: outer
     check(valid.isNotEmpty() || (cards.isEmpty() || gridToken != null) && entries.all { it.continuationItemRenderer != null } &&

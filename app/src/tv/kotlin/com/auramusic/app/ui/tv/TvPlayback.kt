@@ -81,8 +81,26 @@ object TvPlayback {
         return true
     }
 
+    internal fun matchesGuest(target: String, mediaId: String?) =
+        mediaId == target || mediaId == "${target}_v" || mediaId == "${target}_a"
+
     internal fun resumeSelected(player: PlayerConnection) {
-        if (player.player.playbackState == androidx.media3.common.Player.STATE_ENDED) {
+        if (player.guestVideoActive.value) {
+            val state = VideoPlaybackManager.uiState.value
+            val target = state.session ?: return
+            if (!matchesGuest(target.videoId, player.player.currentMediaItem?.mediaId) || state.error != null) {
+                if (state.isBuffering && state.error == null) return
+                // A failed guest load may leave the previous source installed. The shared
+                // manager reuses any non-idle source on same-session retries.
+                player.player.stop()
+                VideoPlaybackManager.playWithDetails(
+                    player.service, target.videoId, target.title, target.channelName,
+                    target.channelId, target.channelThumbnail, queueOnStart = state.queue,
+                )
+                return
+            }
+        }
+        if (player.player.playbackState == Player.STATE_ENDED) {
             player.player.seekToDefaultPosition()
         }
         player.play()

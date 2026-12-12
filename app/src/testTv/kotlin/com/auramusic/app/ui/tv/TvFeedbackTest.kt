@@ -217,6 +217,22 @@ class TvFeedbackTest {
         assertTrue(runCatching { grid("{}") }.isFailure)
     }
 
+    @Test fun guestResumeRequiresInstalledTarget() {
+        assertTrue(TvPlayback.matchesGuest("abcdefghijk", "abcdefghijk"))
+        assertTrue(TvPlayback.matchesGuest("abcdefghijk", "abcdefghijk_v"))
+        assertTrue(TvPlayback.matchesGuest("abcdefghijk", "abcdefghijk_a"))
+        assertFalse(TvPlayback.matchesGuest("abcdefghijk", null))
+        assertFalse(TvPlayback.matchesGuest("abcdefghijk", "previous_id"))
+    }
+
+    @Test fun albumGridDoesNotMaskShelfContinuation() {
+        val page = response(""""contents":{"sectionListRenderer":{"contents":[
+            {"gridRenderer":{"items":[]}},
+            {"musicShelfRenderer":{"contents":[],"continuations":[{"nextContinuationData":{"continuation":"more"}}]}}
+        ]}}""").libraryRows(TvFeed.Albums)
+        assertEquals("more", page.next)
+    }
+
     @Test fun measuredLineCenteredWithEdgePaddingAndVariableHeights() {
         for (height in listOf(48, 96, 144)) {
             for (viewport in listOf(360, 720)) {

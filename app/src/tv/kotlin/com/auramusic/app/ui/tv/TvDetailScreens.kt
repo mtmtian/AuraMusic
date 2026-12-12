@@ -313,6 +313,7 @@ fun TvArtistDetailScreen(artistId: String, playerConnection: PlayerConnection?, 
         playAllTitle = displayTitle, onBackClick = onBackClick, focusRequester = focusRequester,
         onNavigateUp = onNavigateUp, showLikeButton = true, isLiked = isSubscribed,
         accountSaved = catalog?.saved(TvFeed.Artists, artistId) == true,
+        hasShelves = sections.isNotEmpty(),
         onLikeClick = onSubscribeClick, backdropArtist = displayTitle, roundArtwork = true,
     ) {
         sections.forEachIndexed { index, section ->
@@ -519,6 +520,7 @@ private fun TvDetailLayout(
     onNavigateUp: (() -> Unit)? = null,
     showLikeButton: Boolean = false,
     accountSaved: Boolean = false,
+    hasShelves: Boolean = false,
     isLiked: Boolean = false,
     onLikeClick: () -> Unit = {},
     /** Who the page belongs to, for the canvas backdrop. Null when there is nobody. */
@@ -540,7 +542,10 @@ private fun TvDetailLayout(
         if (!runCatching { entryFocus.requestFocus() }.getOrDefault(false)) onNavigateUp?.invoke()
     }
     val nowPlaying by playerConnection?.mediaMetadata?.collectAsState(null) ?: remember { mutableStateOf(null) }
-    LaunchedEffect(loading, displaySongs.isNotEmpty()) {
+    val currentIndex by playerConnection?.currentWindowIndex?.collectAsState() ?: remember { mutableStateOf(-1) }
+    val repeats = remember(displaySongs) { displaySongs.groupingBy { it.id }.eachCount().filterValues { it > 1 }.keys }
+    val focusShelf = displaySongs.isEmpty() && hasShelves && accountSaved
+    LaunchedEffect(loading, displaySongs.isNotEmpty(), focusShelf) {
         if (visit?.pending == null && visit?.usedRemote != true) {
             androidx.compose.runtime.withFrameNanos { }
             if (visit?.usedRemote != true && !runCatching { entryFocus.requestFocus() }.getOrDefault(false)) onNavigateUp?.invoke()
@@ -587,16 +592,21 @@ private fun TvDetailLayout(
                 }
             }
             LazyColumn(
-                Modifier.weight(0.72f).fillMaxHeight(),
+                Modifier.weight(0.72f).fillMaxHeight()
+                    .then(if (focusShelf) Modifier.focusRequester(entryFocus) else Modifier),
                 state = listState,
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 itemsIndexed(displaySongs, key = { index, _ -> trackKeys[index].lazyKey }) { index, song ->
                     SongRowItem(
                         displaySong = song,
-                        isCurrent = nowPlaying?.id == song.id,
+                        isCurrent = nowPlaying?.id == song.id && (song.id !in repeats || currentIndex == index),
                         onClick = {
-                            if (!TvPlayback.openCurrent(playerConnection, navigator, song.id)) {
+                            val sameOccurrence = song.id !in repeats || playerConnection?.player?.let { player ->
+                                player.currentMediaItemIndex == index && player.mediaItemCount == displaySongs.size &&
+                                    displaySongs.indices.all { player.getMediaItemAt(it).mediaId == displaySongs[it].id }
+                            } == true
+                            if (!sameOccurrence || !TvPlayback.openCurrent(playerConnection, navigator, song.id)) {
                                 playerConnection.playAll(displaySongs, playAllTitle, startIndex = index)
                                 if (playerConnection != null) navigator.navigate(TvDestination.Player)
                             }
@@ -612,7 +622,7 @@ private fun TvDetailLayout(
                     when {
                         loading -> TvLoadingScreen()
                         errorMessage != null -> TvErrorScreen(
-                            errorMessage, onRetry = onRetry, focusRequester = if (showLikeButton) null else entryFocus,
+                            errorMessage, onRetry = onRetry, focusRequester = if (showLikeButton && !accountSaved) null else entryFocus,
                         )
                         else -> if (!roundArtwork) TvEmptyState(stringResource(R.string.playlist_is_empty))
                     }
