@@ -81,21 +81,33 @@ internal object TvRecommendationPublisher {
             limit = MAX_RECOMMENDATIONS,
         )
 
+        val clearStalePrograms = shouldRemoveStaleTvPrograms(
+            queueSnapshotAvailable = queueSnapshot.available,
+            quickPicksSnapshotAvailable = quickPicksSnapshotAvailable,
+            selectedProgramCount = selectedMediaIds.size,
+        )
+        val channelName = if (BuildConfig.PROJECTOR_BUILD) context.getString(R.string.app_name) else "AuraMusic"
+        // An existing channel can still be visible when there are no new recommendations.
+        val existingChannel = if (BuildConfig.PROJECTOR_BUILD || selectedMediaIds.isNotEmpty() || clearStalePrograms) {
+            findExistingChannel(context)
+        } else {
+            null
+        }
+        if (BuildConfig.PROJECTOR_BUILD && existingChannel != null && existingChannel.name != channelName) {
+            val values = ContentValues().apply { put(TvContractCompat.Channels.COLUMN_DISPLAY_NAME, channelName) }
+            context.contentResolver.update(TvContractCompat.buildChannelUri(existingChannel.id), values, null, null)
+        }
+
         if (selectedMediaIds.isEmpty()) {
-            if (shouldRemoveStaleTvPrograms(
-                    queueSnapshotAvailable = queueSnapshot.available,
-                    quickPicksSnapshotAvailable = quickPicksSnapshotAvailable,
-                    selectedProgramCount = selectedMediaIds.size,
-                )
-            ) {
-                removeStalePrograms(context)
+            if (clearStalePrograms) {
+                existingChannel?.let { removeStalePrograms(context, it.id) }
             } else {
                 Timber.w("No TV recommendations selected from an incomplete source snapshot; keeping existing cards")
             }
             return null
         }
 
-        val channelId = ensureChannel(context)
+        val channelId = ensureChannel(context, existingChannel?.id, channelName)
         if (channelId <= 0L) {
             Timber.w("Could not create TV recommendation channel; keeping existing cards")
             return null
@@ -340,16 +352,11 @@ internal object TvRecommendationPublisher {
         }.awaitAll().filterNotNull().toMap()
     }
 
-    private fun ensureChannel(context: Context): Long {
-        val name = if (BuildConfig.PROJECTOR_BUILD) context.getString(R.string.app_name) else "AuraMusic"
-        findExistingChannel(context)?.let { channel ->
-            if (BuildConfig.PROJECTOR_BUILD && channel.name != name) {
-                val values = ContentValues().apply { put(TvContractCompat.Channels.COLUMN_DISPLAY_NAME, name) }
-                context.contentResolver.update(TvContractCompat.buildChannelUri(channel.id), values, null, null)
-            }
-            ensureChannelLogo(context, channel.id)
-            requestChannelVisibility(context, channel.id)
-            return channel.id
+    private fun ensureChannel(context: Context, existingChannelId: Long?, name: String): Long {
+        if (existingChannelId != null) {
+            ensureChannelLogo(context, existingChannelId)
+            requestChannelVisibility(context, existingChannelId)
+            return existingChannelId
         }
 
         val channel = PreviewChannel.Builder()
@@ -395,8 +402,7 @@ internal object TvRecommendationPublisher {
             null
         }
 
-    private fun removeStalePrograms(context: Context) {
-        val channelId = findExistingChannel(context)?.id ?: return
+    private fun removeStalePrograms(context: Context, channelId: Long) {
         val existing = readExistingPrograms(context, channelId)
         val plan = planPreviewProgramReconciliation(existing, emptyList())
         if (plan.deletes.isEmpty()) return
