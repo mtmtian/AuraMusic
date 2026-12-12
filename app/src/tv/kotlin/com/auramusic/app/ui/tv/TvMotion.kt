@@ -6,7 +6,6 @@
 package com.auramusic.app.ui.tv
 
 import android.database.ContentObserver
-import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
@@ -75,20 +74,28 @@ internal fun rememberTvMotionEnabled(): Boolean {
 @Composable
 internal fun Modifier.tvResponse(focused: Boolean, wide: Boolean = false): Modifier {
     if (!focused || !LocalTvMotion.current) return this
-    val depth = remember { Animatable(if (Build.VERSION.SDK_INT <= 28) 1f else 0.985f) }
-    var pressed by remember { mutableStateOf(false) }
-    LaunchedEffect(pressed) {
-        val target = if (pressed) 0.965f else 1f
-        if (target != depth.value) {
-            depth.animateTo(target, tween(if (pressed) TvMotion.press else TvMotion.settle, easing = TvMotion.ease))
-        }
-    }
-    return onPreviewKeyEvent { event ->
+    // Moving across a shelf should never start an animation or allocate a layer.
+    // Null is idle, false is an interrupted or released press returning to rest.
+    var press by remember { mutableStateOf<Boolean?>(null) }
+    val input = onPreviewKeyEvent { event ->
         when (event.key) {
-            Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> pressed = event.type == KeyEventType.KeyDown
+            Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> when (event.type) {
+                KeyEventType.KeyDown -> press = true
+                KeyEventType.KeyUp -> if (press == true) press = false
+            }
         }
         false
-    }.graphicsLayer {
+    }
+    val down = press ?: return input
+    val depth = remember { Animatable(1f) }
+    LaunchedEffect(down) {
+        depth.animateTo(
+            if (down) 0.965f else 1f,
+            tween(if (down) TvMotion.press else TvMotion.settle, easing = TvMotion.ease),
+        )
+        if (!down && press == false) press = null
+    }
+    return input.graphicsLayer {
         scaleX = if (wide) 1f else depth.value
         scaleY = depth.value
     }
