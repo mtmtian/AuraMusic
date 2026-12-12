@@ -219,8 +219,8 @@ import kotlinx.coroutines.withContext
      val isFocusedState = remember { mutableStateOf(false) }
      val bringIntoViewRequester = remember { BringIntoViewRequester() }
      val bringIntoViewScope = rememberCoroutineScope()
-     val borderColor = if (isFocusedState.value || isCurrent) {
-         MaterialTheme.colorScheme.primary
+     val borderColor = if (isFocusedState.value) {
+         MaterialTheme.colorScheme.onSurface
      } else {
          Color.Transparent
      }
@@ -266,13 +266,9 @@ import kotlinx.coroutines.withContext
              )
          }
          Column(modifier = Modifier.weight(1f)) {
-             Text(
-                 text = item.title,
-                 style = MaterialTheme.typography.bodyLarge,
-                 fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal,
-                 color = if (isCurrent) MaterialTheme.colorScheme.primary else Color.White,
-                 maxLines = 2,
-                 overflow = TextOverflow.Ellipsis,
+             TvFocusTitle(
+                 title = item.title,
+                 focused = isFocusedState.value,
              )
              if (item.channelName.isNotBlank()) {
                  Text(
@@ -283,6 +279,11 @@ import kotlinx.coroutines.withContext
                      overflow = TextOverflow.Ellipsis,
                  )
              }
+             if (isCurrent) Text(
+                 text = androidx.compose.ui.res.stringResource(R.string.now_playing),
+                 style = MaterialTheme.typography.labelLarge,
+                 color = MaterialTheme.colorScheme.primary,
+             )
          }
          if (item.durationText != null) {
              Text(

@@ -215,7 +215,7 @@ fun TvAlbumDetailScreen(albumId: String, playerConnection: PlayerConnection?, on
     TvDetailLayout(
         title = displayTitle,
         subtitle = displaySubtitle,
-        meta = "$songCount songs",
+        meta = if (displaySongs.isNotEmpty() || ytSongs.value != null || localAlbum?.album?.isLocal == true) "$songCount songs" else "",
         thumbnailUrl = displayThumbnail,
         displaySongs = displaySongs,
         playerConnection = playerConnection,
@@ -652,7 +652,7 @@ fun TvArtistDetailScreen(artistId: String, playerConnection: PlayerConnection?, 
     TvDetailLayout(
         title = displayTitle,
         subtitle = "",
-        meta = "$songCount songs",
+        meta = if (displaySongs.isNotEmpty() || ytSongs.value != null || !isYtPlaylist) "$songCount songs" else "",
         thumbnailUrl = displayThumbnail,
         displaySongs = displaySongs,
         playerConnection = playerConnection,
@@ -834,7 +834,7 @@ private fun TvDetailLayout(
                     }
                     .border(
                         width = if (backButtonFocused) 3.dp else 0.dp,
-                        color = if (backButtonFocused) MaterialTheme.colorScheme.primary else Color.Transparent,
+                        color = if (backButtonFocused) MaterialTheme.colorScheme.onSurface else Color.Transparent,
                         shape = RoundedCornerShape(12.dp)
                     ),
             ) {
