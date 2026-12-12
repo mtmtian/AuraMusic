@@ -57,7 +57,7 @@
   :app:assembleFossTvArm64Debug :app:assembleFossTvArm64DebugAndroidTest
 ```
 
-投影版使用应用标识 `com.auramusic.app.projector`，启动名称为 AuraMusic Projector。它使用 FOSS TV 源码和 release 的 R8 设定。签名从 `AURAMUSIC_PROJECTOR_KEYSTORE` 与 `AURAMUSIC_PROJECTOR_STORE_PASSWORD` 读取，别名为 `projector`。签名材料存放在独立工作区的 `../keys`。基线工作树仍是 `b71ede11`，本地 init script 给基线 debug APK 指定测试签名。基线 release 的合并清单用于核对正式包身份。
+投影版所有语言使用同一个显示名称 **YTmusic**。应用标识为 `com.auramusic.app.projector`，关于页面继续署名上游 AuraMusic 项目及 GPL-3.0 许可证。显示名称、横幅和原版身份的边界见 [ADR 0004](adr/0004-projector-display-name.md)。它使用 FOSS TV 源码和 release 的 R8 设定。签名从 `AURAMUSIC_PROJECTOR_KEYSTORE` 与 `AURAMUSIC_PROJECTOR_STORE_PASSWORD` 读取，别名为 `projector`。签名材料存放在独立工作区的 `../keys`。基线工作树仍是 `b71ede11`，本地 init script 给基线 debug APK 指定测试签名。基线 release 的合并清单用于核对正式包身份。
 
 运行测试前，用本地 `apksigner verify --print-certs`、`aapt dump badging` 和清单对照检查包名、签名、ABI 与权限。投影版去掉了安装外部 APK 的权限和上游更新入口，保留用于音频会话的系统 intent。其提供方 authority 和 AndroidX 签名权限随应用标识隔离。
 
@@ -84,4 +84,5 @@ python3 ../work/remote.py ../evidence/p1/projector home-search \
 ## 第二期证据
 
 - 模拟器的逐项遥控器结果、构建日志与前后截图见 `../evidence/p2`，签名包和校验和见 `../evidence/apk`。二期使用 `../work/p2-drive.py` 对每次按键保存焦点节点、坐标和截图，逐项结果见 `../work/p2-out/report.md`。测试 APK 用 `am instrument -w com.auramusic.app.debug.test/androidx.test.runner.AndroidJUnitRunner` 运行，网络播放记录和本地音频测试结果分别记录。
+- 两架构、各语言的包标签对照见 `../evidence/p2/label-compare.md`。系统桌面截图和应用内部截图分别留档。
 - 真机上的 32 位 ARM 播放、遥控器连发速率和实际投影清晰度尚未验证。

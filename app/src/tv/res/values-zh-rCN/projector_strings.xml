@@ -1,6 +1,6 @@
 <resources>
     <string name="tv_playback_position">播放进度。按左键或右键快退或快进。</string>
-    <string name="tv_exit_title">退出 AuraMusic？</string>
+    <string name="tv_exit_title">退出 %1$s？</string>
     <string name="tv_exit_message">请选择是否在后台继续播放音乐。</string>
     <string name="tv_keep_playing">继续播放</string>
     <string name="tv_stop_and_exit">停止并退出</string>

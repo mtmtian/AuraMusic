@@ -3,6 +3,7 @@
     <!-- App name -->
     <string name="app_name">AuraMusic</string>
     <string name="app_name_tv">AuraMusic Tv</string>
+    <string name="wakeword_listening_title">Aura is listening</string>
     <string name="update_channel_desc">App update notifications</string>
     <string name="update_channel_name">Updates</string>
     <string name="new_releases_channel_desc">New release notifications for subscribed artists</string>

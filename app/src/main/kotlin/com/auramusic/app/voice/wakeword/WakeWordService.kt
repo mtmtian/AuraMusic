@@ -121,7 +121,7 @@ class WakeWordService : Service() {
         )
 
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle("Aura is listening")
+            .setContentTitle(getString(R.string.wakeword_listening_title))
             .setContentText("Say 'Hey Aura' or 'Hello Aura' to activate")
             .setSmallIcon(R.drawable.ic_launcher_foreground)
             .setContentIntent(pendingIntent)

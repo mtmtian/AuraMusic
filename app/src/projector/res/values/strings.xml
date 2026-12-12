@@ -1,3 +1,10 @@
 <resources>
-    <string name="app_name_projector">AuraMusic Projector</string>
+    <string name="app_name_projector" translatable="false">YTmusic</string>
+    <string name="app_name">@string/app_name_projector</string>
+    <string name="app_name_tv">@string/app_name_projector</string>
+    <string name="music_player">@string/app_name_projector</string>
+    <string name="crash_title">@string/app_name_projector</string>
+    <string name="tv_preview_indicator_service">@string/app_name_projector</string>
+    <string name="wakeword_listening_title">@string/app_name_projector</string>
+    <string name="tv_preview_indicator_service_description">Shows an animated indicator on focused song cards in Projectivy Launcher. Reads the focused card label and bounds to match this app’s recommendations.</string>
 </resources>

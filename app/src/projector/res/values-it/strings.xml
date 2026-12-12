@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">@string/app_name_projector</string>
+    <string name="app_name_tv">@string/app_name_projector</string>
+</resources>

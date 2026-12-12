@@ -1,3 +1,7 @@
 <resources>
-    <string name="app_name_projector">AuraMusic 投影版</string>
+    <string name="app_name">@string/app_name_projector</string>
+    <string name="app_name_tv">@string/app_name_projector</string>
+    <string name="music_player">@string/app_name_projector</string>
+    <string name="crash_title">@string/app_name_projector</string>
+    <string name="tv_preview_indicator_service_description">为 Projectivy Launcher 中选中的歌曲卡片显示动态指示。读取焦点卡片的标签和位置，用于匹配本应用发布的歌曲。</string>
 </resources>

@@ -308,7 +308,10 @@ enum class TvSection(val label: Int) {
           val stay = remember { FocusRequester() }
           val dismiss = { showExitDialog = false }
           TvDialog(
-              title = stringResource(R.string.tv_exit_title),
+              title = stringResource(
+                  R.string.tv_exit_title,
+                  if (BuildConfig.PROJECTOR_BUILD) stringResource(R.string.app_name) else "AuraMusic",
+              ),
               message = stringResource(R.string.tv_exit_message),
               onDismiss = dismiss,
               confirmButton = {
@@ -863,7 +866,7 @@ private fun TvTopBar(
             )
             if (!compact) {
                 Text(
-                    "AuraMusic",
+                    if (BuildConfig.PROJECTOR_BUILD) stringResource(R.string.app_name) else "AuraMusic",
                     Modifier.padding(end = 22.dp),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,

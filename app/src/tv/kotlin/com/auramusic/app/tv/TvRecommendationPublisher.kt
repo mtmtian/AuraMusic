@@ -1,6 +1,7 @@
 package com.auramusic.app.tv
 
 import android.content.ContentProviderOperation
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -8,6 +9,7 @@ import androidx.tvprovider.media.tv.ChannelLogoUtils
 import androidx.tvprovider.media.tv.PreviewChannel
 import androidx.tvprovider.media.tv.PreviewProgram
 import androidx.tvprovider.media.tv.TvContractCompat
+import com.auramusic.app.BuildConfig
 import com.auramusic.app.R
 import com.auramusic.app.constants.HideVideoSongsKey
 import com.auramusic.app.extensions.filterVideoSongs
@@ -339,14 +341,19 @@ internal object TvRecommendationPublisher {
     }
 
     private fun ensureChannel(context: Context): Long {
-        findExistingChannelId(context).takeIf { it > 0L }?.let { channelId ->
-            ensureChannelLogo(context, channelId)
-            requestChannelVisibility(context, channelId)
-            return channelId
+        val name = if (BuildConfig.PROJECTOR_BUILD) context.getString(R.string.app_name) else "AuraMusic"
+        findExistingChannel(context)?.let { channel ->
+            if (BuildConfig.PROJECTOR_BUILD && channel.name != name) {
+                val values = ContentValues().apply { put(TvContractCompat.Channels.COLUMN_DISPLAY_NAME, name) }
+                context.contentResolver.update(TvContractCompat.buildChannelUri(channel.id), values, null, null)
+            }
+            ensureChannelLogo(context, channel.id)
+            requestChannelVisibility(context, channel.id)
+            return channel.id
         }
 
         val channel = PreviewChannel.Builder()
-            .setDisplayName("AuraMusic")
+            .setDisplayName(name)
             .setDescription("Continue listening recommendations")
             .setAppLinkIntent(Intent(context, com.auramusic.app.TvMainActivity::class.java))
             .build()
@@ -361,10 +368,16 @@ internal object TvRecommendationPublisher {
         } ?: 0L
     }
 
-    private fun findExistingChannelId(context: Context): Long =
+    private data class PublishedChannel(val id: Long, val name: String?)
+
+    private fun findExistingChannel(context: Context): PublishedChannel? =
         context.contentResolver.query(
             TvContractCompat.Channels.CONTENT_URI,
-            arrayOf(TvContractCompat.Channels._ID, TvContractCompat.Channels.COLUMN_PACKAGE_NAME),
+            arrayOf(
+                TvContractCompat.Channels._ID,
+                TvContractCompat.Channels.COLUMN_PACKAGE_NAME,
+                TvContractCompat.Channels.COLUMN_DISPLAY_NAME,
+            ),
             null,
             null,
             null,
@@ -373,19 +386,17 @@ internal object TvRecommendationPublisher {
             val packageNameColumn = cursor.getColumnIndexOrThrow(
                 TvContractCompat.Channels.COLUMN_PACKAGE_NAME
             )
-            var channelId = 0L
+            val nameColumn = cursor.getColumnIndexOrThrow(TvContractCompat.Channels.COLUMN_DISPLAY_NAME)
             while (cursor.moveToNext()) {
                 if (cursor.getString(packageNameColumn) == context.packageName) {
-                    channelId = cursor.getLong(idColumn)
-                    break
+                    return@use PublishedChannel(cursor.getLong(idColumn), cursor.getString(nameColumn))
                 }
             }
-            channelId
-        } ?: 0L
+            null
+        }
 
     private fun removeStalePrograms(context: Context) {
-        val channelId = findExistingChannelId(context)
-        if (channelId <= 0L) return
+        val channelId = findExistingChannel(context)?.id ?: return
         val existing = readExistingPrograms(context, channelId)
         val plan = planPreviewProgramReconciliation(existing, emptyList())
         if (plan.deletes.isEmpty()) return
