@@ -543,18 +543,6 @@ enum class TvSection(val label: Int) {
                      }
                      true
                  }
-                 Key.MediaPlayPause -> {
-                     playerConnection?.togglePlayPause()
-                     true
-                 }
-                 Key.MediaNext -> {
-                     playerConnection?.seekToNext()
-                     true
-                 }
-                 Key.MediaPrevious -> {
-                     playerConnection?.seekToPrevious()
-                     true
-                 }
                  else -> false
               }
           }
@@ -1029,10 +1017,10 @@ fun TvTopBar(
                 // only about songs - so a video, which is neither, was dismissed from
                 // the bar even though the caller had already decided it belonged.
                 if (showMiniPlayer) {
-                    val miniTitle = currentSong?.title ?: currentMediaMetadata?.title.orEmpty()
-                    val miniArtists = currentSong?.artists?.joinToString(", ") { it.name }
-                        ?: currentMediaMetadata?.artists?.joinToString(", ") { it.name }.orEmpty()
-                    val miniThumbnail = currentSong?.thumbnailUrl ?: currentMediaMetadata?.thumbnailUrl
+                    val miniTitle = currentMediaMetadata?.title ?: currentSong?.title.orEmpty()
+                    val miniArtists = currentMediaMetadata?.artists?.joinToString(", ") { it.name }
+                        ?: currentSong?.artists?.joinToString(", ") { it.name }.orEmpty()
+                    val miniThumbnail = currentMediaMetadata?.thumbnailUrl ?: currentSong?.thumbnailUrl
                     val miniExplicit = currentSong?.song?.explicit == true || currentMediaMetadata?.explicit == true
                     var miniInfoFocused by remember { mutableStateOf(false) }
                     var miniPlayFocused by remember { mutableStateOf(false) }

@@ -59,6 +59,7 @@ import com.auramusic.app.ui.theme.DefaultThemeColor
 import com.auramusic.app.ui.screens.settings.DarkMode
 import com.auramusic.app.ui.tv.TvApp
 import com.auramusic.app.ui.tv.TvProjectorTheme
+import com.auramusic.app.ui.tv.isInitialTvPress
 import com.auramusic.app.utils.SyncUtils
 import com.auramusic.app.utils.dataStore
 import com.auramusic.app.utils.rememberEnumPreference
@@ -152,6 +153,7 @@ class TvMainActivity : ComponentActivity() {
                     binder,
                     database,
                     lifecycleScope,
+                    useTvLyrics = true,
                 )
                 listenTogetherManager.setPlayerConnection(connection)
                 // The video side shares this player instead of owning one.
@@ -272,6 +274,22 @@ class TvMainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         bindMusicService()
+    }
+
+    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        val connection = playerConnectionFlow.value ?: return super.dispatchKeyEvent(event)
+        val action: () -> Unit = when (event.keyCode) {
+            android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> connection::togglePlayPause
+            android.view.KeyEvent.KEYCODE_MEDIA_PLAY -> connection::play
+            android.view.KeyEvent.KEYCODE_MEDIA_PAUSE -> connection::pause
+            android.view.KeyEvent.KEYCODE_MEDIA_NEXT -> connection::seekToNext
+            android.view.KeyEvent.KEYCODE_MEDIA_PREVIOUS -> connection::seekToPrevious
+            else -> return super.dispatchKeyEvent(event)
+        }
+        if (isInitialTvPress(event.action == android.view.KeyEvent.ACTION_DOWN, event.repeatCount)) {
+            action()
+        }
+        return true
     }
 
     override fun onNewIntent(intent: Intent) {

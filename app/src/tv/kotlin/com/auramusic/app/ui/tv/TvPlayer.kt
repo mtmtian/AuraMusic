@@ -68,11 +68,14 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.withFrameNanos
+import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
@@ -175,7 +178,7 @@ import kotlinx.coroutines.withContext
              )
              .border(
                  width = if (isFocusedState.value) 3.dp else 0.dp,
-                 color = if (isFocusedState.value) MaterialTheme.colorScheme.primary else Color.Transparent,
+                 color = if (isFocusedState.value) MaterialTheme.colorScheme.onSurface else Color.Transparent,
                  shape = CircleShape
              ),
      ) {
@@ -305,8 +308,8 @@ import kotlinx.coroutines.withContext
       // past the bottom of the list scrolls instead of going nowhere.
       val bringIntoViewRequester = remember { BringIntoViewRequester() }
       val bringIntoViewScope = rememberCoroutineScope()
-      val borderColor = if (isFocusedState.value || isCurrentSong) {
-          MaterialTheme.colorScheme.primary
+      val borderColor = if (isFocusedState.value) {
+          MaterialTheme.colorScheme.onSurface
       } else {
           Color.Transparent
       }
@@ -355,18 +358,9 @@ import kotlinx.coroutines.withContext
               )
           }
            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = metadata?.title?.toString() ?: "Unknown title",
-                    style = MaterialTheme.typography.bodyLarge,
-                    fontWeight = if (isCurrentSong) FontWeight.Bold else FontWeight.SemiBold,
-                    color = if (isCurrentSong) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.basicMarquee(
-                        iterations = 1,
-                        initialDelayMillis = 3000,
-                        velocity = 30.dp
-                    )
+                TvFocusTitle(
+                    title = metadata?.title?.toString() ?: "Unknown title",
+                    focused = isFocusedState.value,
                 )
                 Text(
                     text = metadata?.artist?.toString() ?: "",
@@ -374,11 +368,11 @@ import kotlinx.coroutines.withContext
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.basicMarquee(
-                        iterations = 1,
-                        initialDelayMillis = 3000,
-                        velocity = 30.dp
-                    )
+                )
+                if (isCurrentSong) Text(
+                    text = androidx.compose.ui.res.stringResource(R.string.now_playing),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
                 )
            }
           // Duration
@@ -775,9 +769,9 @@ fun TvPlayerScreen(
     val queueCloseFocus = remember { FocusRequester() }
     // One requester per queue row, kept across recompositions so the panel can put the
     // remote back on the row that was playing when it is opened.
-    val queueItemFocusers = remember { mutableStateMapOf<String, FocusRequester>() }
-    fun queueFocuserFor(mediaId: String): FocusRequester =
-        queueItemFocusers.getOrPut(mediaId) { FocusRequester() }
+    val queueItemFocusers = remember { mutableStateMapOf<Any, FocusRequester>() }
+    fun queueFocuserFor(uid: Any): FocusRequester =
+        queueItemFocusers.getOrPut(uid) { FocusRequester() }
     val qualityOptionFocusers = remember { mutableStateMapOf<String, FocusRequester>() }
     val qualityCloseFocus = remember { FocusRequester() }
     val subtitleOnFocus = remember { FocusRequester() }
@@ -817,11 +811,9 @@ fun TvPlayerScreen(
     // it was handed. Reading the handed one left the service believing nobody was
     // watching whenever the connection came from the composition instead, so every
     // switch paid the full wait for a frame nothing was going to render.
-    LaunchedEffect(effectivePlayerConnection) {
+    LifecycleStartEffect(effectivePlayerConnection) {
         effectivePlayerConnection?.service?.setTvPlayerVisible(true)
-        try {
-            kotlinx.coroutines.awaitCancellation()
-        } finally {
+        onStopOrDispose {
             effectivePlayerConnection?.service?.setTvPlayerVisible(false)
         }
     }
@@ -831,7 +823,7 @@ fun TvPlayerScreen(
     val currentMediaMetadata by effectivePlayerConnection?.mediaMetadata?.collectAsState(null) ?: remember { mutableStateOf(null) }
     val isPlaying by effectivePlayerConnection?.isPlaying?.collectAsState(false) ?: remember { mutableStateOf(false) }
     val queueWindows by effectivePlayerConnection?.queueWindows?.collectAsState() ?: remember { mutableStateOf(emptyList()) }
-    val currentWindowIndex by effectivePlayerConnection?.currentMediaItemIndex?.collectAsState() ?: remember { mutableStateOf(0) }
+    val currentWindowIndex by effectivePlayerConnection?.currentWindowIndex?.collectAsState() ?: remember { mutableStateOf(-1) }
     val videoModeToggleEnabled by com.auramusic.app.utils.rememberPreference(
         VideoModeEnabledKey,
         defaultValue = true,
@@ -851,6 +843,10 @@ fun TvPlayerScreen(
     // and next had nothing to move to.
     val videoUiState by com.auramusic.app.video.VideoPlaybackManager.uiState.collectAsState()
     val currentVideoId = videoUiState.session?.videoId
+    val modeVideoId by effectivePlayerConnection?.currentVideoId?.collectAsState(null)
+        ?: remember { mutableStateOf(null) }
+    val captionVideoId = (if (guestVideoActive) currentVideoId else modeVideoId)
+        ?.takeIf { it == currentMediaMetadata?.id }
 
     val videoQueueShuffled = videoUiState.queueOrder != null
     // Starting one video from this list replaces it with another, and between the
@@ -955,7 +951,7 @@ fun TvPlayerScreen(
     val qualityScope = rememberCoroutineScope()
     val videoQuality = VideoQuality.fromName(videoQualityName)
 
-    val currentLyrics by (effectivePlayerConnection?.currentLyrics?.collectAsState(initial = null)
+    val collectedLyrics by (effectivePlayerConnection?.currentLyrics?.collectAsState(initial = null)
         ?: remember { mutableStateOf(null) })
 
     // Local alias for concise usage throughout the composable
@@ -965,6 +961,7 @@ fun TvPlayerScreen(
 
     // Focus requesters for TV navigation
     val playButtonFocus = remember { FocusRequester() }
+    val seekBarFocus = remember { FocusRequester() }
     val queueItemFocus = remember { FocusRequester() }
 
     // The slots the remote walks, in the order they sit on screen. The lyrics toggle
@@ -1117,9 +1114,9 @@ fun TvPlayerScreen(
     fun focusQueue() {
         controlsVisible = true
         wakeTick++
-        val playing = queueWindows.getOrNull(currentWindowIndex)?.mediaItem?.mediaId
+        val playing = if (guestVideoActive) currentVideoId else queueWindows.getOrNull(currentWindowIndex)?.uid
         val requester = playing?.let { queueItemFocusers[it] }
-            ?: queueWindows.firstOrNull()?.mediaItem?.mediaId?.let { queueItemFocusers[it] }
+            ?: queueWindows.firstOrNull()?.uid?.let { queueItemFocusers[it] }
             ?: queueCloseFocus
         if (requester != null) runCatching { requester.requestFocus() }
     }
@@ -1127,12 +1124,14 @@ fun TvPlayerScreen(
     // Opening the queue hands the remote to it: the row that is playing takes focus
     // so up and down walk the list from a known place, rather than starting the
     // listener back at the top of a queue they cannot see.
-    LaunchedEffect(fullscreenQueueOpen, currentWindowIndex) {
+    LaunchedEffect(fullscreenQueueOpen) {
         if (!fullscreenQueueOpen) return@LaunchedEffect
         // The controls stay on screen for as long as the panel is: a queue that hid
         // the controls it was opened alongside made pausing it a two-press errand.
         controlsVisible = true
-        delay(150)
+        val index = if (guestVideoActive) videoQueue.indexOfFirst { it.videoId == currentVideoId } else currentWindowIndex
+        if (index >= 0) fullQueueListState.scrollToItem(index)
+        withFrameNanos { }
         focusQueue()
     }
 
@@ -1170,7 +1169,8 @@ fun TvPlayerScreen(
     // Fetch lyrics when song changes. Use player metadata as a fallback so TV
     // playback that starts before the song row is present in the local DB still
     // has player artwork, lyrics and video state.
-    val mediaMetadata = currentSong?.toMediaMetadata() ?: currentMediaMetadata
+    val mediaMetadata = currentMediaMetadata
+    val currentLyrics = collectedLyrics?.takeIf { it.id == mediaMetadata?.id }
 
     // Keyed on whether a video is already playing as one. Without it the guard below
     // was read once, when the effect started, so a video started while the effect was
@@ -1233,7 +1233,7 @@ fun TvPlayerScreen(
     // bypass the database (so storage doesn't accumulate) and push the
     // result directly into PlayerConnection.tvLyricsFlow.
     val context = LocalContext.current
-    LaunchedEffect(mediaMetadata?.id, showLyrics) {
+    LaunchedEffect(pc, mediaMetadata?.id, showLyrics) {
         if (!showLyrics || mediaMetadata == null || pc == null) return@LaunchedEffect
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             try {
@@ -1256,6 +1256,8 @@ fun TvPlayerScreen(
     }
 
     val progress = if (duration > 0) currentPosition.toFloat() / duration.toFloat() else 0f
+    val seekWithinItem: (Boolean) -> Unit = { forward -> activePlayer?.seekWithinTvItem(forward) }
+    var fullscreenSeekFocused by remember(isFullScreen) { mutableStateOf(false) }
 
     Surface(
         modifier = Modifier.fillMaxSize(),
@@ -1395,7 +1397,7 @@ fun TvPlayerScreen(
                                 activePlayer = activePlayer,
                                 isVideoSwitching = isVideoSwitching,
                                 isBuffering = isVideoBuffering,
-                                videoId = videoUiState.session?.videoId,
+                                videoId = captionVideoId,
                                 modifier = Modifier.fillMaxSize(),
                             )
                         } else if (showLyrics) {
@@ -1524,14 +1526,10 @@ fun TvPlayerScreen(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        LinearProgressIndicator(
+                        TvSeekBar(
                             progress = progress,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(6.dp)
-                                .clip(RoundedCornerShape(3.dp)),
-                            color = MaterialTheme.colorScheme.primary,
-                            trackColor = Color.White.copy(alpha = 0.3f),
+                            onSeek = seekWithinItem,
+                            modifier = Modifier.focusRequester(seekBarFocus).focusProperties { down = playButtonFocus },
                         )
 
                         Row(
@@ -1564,10 +1562,7 @@ fun TvPlayerScreen(
                         )
 
                         TvPlayerControlButton(
-                            onClick = {
-                                val newPos = maxOf(0L, currentPosition - 10000L)
-                                pc?.player?.seekTo(newPos)
-                            },
+                            onClick = { seekWithinItem(false) },
                             icon = Icons.Filled.FastRewind,
                             contentDescription = "Rewind 10 seconds",
                             size = sideControlSize,
@@ -1579,14 +1574,11 @@ fun TvPlayerScreen(
                             contentDescription = if (isPlaying) "Pause" else "Play",
                             size = playControlSize,
                             focusRequester = playButtonFocus,
+                            modifier = Modifier.focusProperties { up = seekBarFocus },
                         )
 
                         TvPlayerControlButton(
-                            onClick = {
-                                val durationVal = pc?.player?.duration?.takeIf { it != C.TIME_UNSET } ?: Long.MAX_VALUE
-                                val newPos = minOf(durationVal, currentPosition + 10000L)
-                                pc?.player?.seekTo(newPos)
-                            },
+                            onClick = { seekWithinItem(true) },
                             icon = Icons.Filled.FastForward,
                             contentDescription = "Fast forward 10 seconds",
                             size = sideControlSize,
@@ -1798,7 +1790,7 @@ fun TvPlayerScreen(
                                         window = window,
                                         isCurrentSong = isCurrentSong,
                                         onClick = {
-                                            pc?.player?.seekTo(index, C.TIME_UNSET)
+                                            activePlayer?.seekToTvQueueWindow(window.uid)
                                         },
                                         modifier = Modifier.fillMaxWidth(),
                                     )
@@ -1883,6 +1875,7 @@ fun TvPlayerScreen(
                         .onPreviewKeyEvent { event ->
                             if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                             wakeTick++
+                            if (fullscreenSeekFocused) return@onPreviewKeyEvent false
                             // Left/right walk the transport row by hand. The row is the
                             // only thing on the screen that holds focus, so leaving it to
                             // the focus search gives the remote nowhere to go once it
@@ -1945,7 +1938,7 @@ fun TvPlayerScreen(
                     when {
                         showVideo -> TvVideoView(
                             activePlayer = activePlayer,
-                            videoId = videoUiState.session?.videoId,
+                            videoId = captionVideoId,
                             isVideoSwitching = isVideoSwitching,
                             isBuffering = playbackState == androidx.media3.common.Player.STATE_BUFFERING,
                             modifier = Modifier.fillMaxSize(),
@@ -2081,14 +2074,12 @@ fun TvPlayerScreen(
                                 ),
                         )
                         Spacer(modifier = Modifier.height(12.dp))
-                        LinearProgressIndicator(
+                        TvSeekBar(
                             progress = progress,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(6.dp)
-                                .clip(RoundedCornerShape(3.dp)),
-                            color = MaterialTheme.colorScheme.primary,
-                            trackColor = Color.White.copy(alpha = 0.3f),
+                            onSeek = seekWithinItem,
+                            modifier = Modifier.focusRequester(seekBarFocus)
+                                .focusProperties { down = transportFocus[FULLSCREEN_PLAY_SLOT] },
+                            onFocused = { fullscreenSeekFocused = it },
                         )
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -2121,10 +2112,7 @@ fun TvPlayerScreen(
                                 },
                             )
                             TvPlayerControlButton(
-                                onClick = {
-                                    val newPos = maxOf(0L, currentPosition - 10000L)
-                                    pc?.player?.seekTo(newPos)
-                                },
+                                onClick = { seekWithinItem(false) },
                                 icon = Icons.Filled.FastRewind,
                                 contentDescription = "Rewind 10 seconds",
                                 focusRequester = transportFocus[FULLSCREEN_REWIND_SLOT],
@@ -2139,17 +2127,14 @@ fun TvPlayerScreen(
                                 contentDescription = if (isPlaying) "Pause" else "Play",
                                 size = 88.dp,
                                 focusRequester = transportFocus[FULLSCREEN_PLAY_SLOT],
+                                modifier = Modifier.focusProperties { up = seekBarFocus },
                                 onFocused = {
                                     focusedTransport = FULLSCREEN_PLAY_SLOT
                                     wakeTransport()
                                 },
                             )
                             TvPlayerControlButton(
-                                onClick = {
-                                    val durationVal = pc?.player?.duration?.takeIf { it != C.TIME_UNSET } ?: Long.MAX_VALUE
-                                    val newPos = minOf(durationVal, currentPosition + 10000L)
-                                    pc?.player?.seekTo(newPos)
-                                },
+                                onClick = { seekWithinItem(true) },
                                 icon = Icons.Filled.FastForward,
                                 contentDescription = "Fast forward 10 seconds",
                                 focusRequester = transportFocus[FULLSCREEN_FORWARD_SLOT],
@@ -2359,16 +2344,15 @@ fun TvPlayerScreen(
                                             val window = queueWindows.getOrNull(index)
                                             val isCurrentSong = index == currentWindowIndex
                                             if (window != null) {
-                                                val mediaId = window.mediaItem.mediaId
                                                 TvQueueItem(
                                                     window = window,
                                                     isCurrentSong = isCurrentSong,
                                                     onClick = {
                                                         fullscreenQueueOpen = false
-                                                        pc?.player?.seekTo(index, C.TIME_UNSET)
+                                                        activePlayer?.seekToTvQueueWindow(window.uid)
                                                         focusTransportSlot(FULLSCREEN_PLAY_SLOT)
                                                     },
-                                                    focusRequester = queueFocuserFor(mediaId),
+                                                    focusRequester = queueFocuserFor(window.uid),
                                                     onFocused = {
                                                         focusInQueue = true
                                                         wakeControls()

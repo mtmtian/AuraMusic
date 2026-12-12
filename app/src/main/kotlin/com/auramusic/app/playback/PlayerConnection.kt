@@ -34,6 +34,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import timber.log.Timber
@@ -44,6 +45,8 @@ import timber.log.Timber
      binder: MusicBinder,
      val database: MusicDatabase,
      scope: CoroutineScope,
+     private val useTvLyrics: Boolean =
+         context.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_LEANBACK),
  ) : Player.Listener {
     private companion object {
         private const val TAG = "PlayerConnection"
@@ -161,9 +164,8 @@ import timber.log.Timber
 
     val currentLyrics = mediaMetadata.flatMapLatest { mediaMetadata ->
         // On TV, don't use database caching for lyrics to prevent storage accumulation
-        val isTv = context.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_LEANBACK)
-        if (isTv) {
-            tvLyricsFlow // Use mutable flow, will be updated by fetch
+        if (useTvLyrics) {
+            tvLyricsFlow.map { lyrics -> lyrics?.takeIf { it.id == mediaMetadata?.id } }
         } else {
             database.lyrics(mediaMetadata?.id) // Mobile: Use database caching
         }
@@ -528,15 +530,14 @@ import timber.log.Timber
         // the item is a synthetic one carrying no details at all, so reading it made a
         // playing video report itself as nothing - "no song playing" over the progress
         // bar, and an empty top bar.
-        mediaMetadata.value = service.currentGuestMetadata() ?: mediaItem?.metadata
+        val nextMetadata = service.currentGuestMetadata() ?: mediaItem?.metadata
+        if (useTvLyrics && nextMetadata?.id != mediaMetadata.value?.id) {
+            tvLyricsFlow.value = null
+        }
+        mediaMetadata.value = nextMetadata
         currentMediaItemIndex.value = player.currentMediaItemIndex
         currentWindowIndex.value = player.getCurrentQueueIndex()
         updateCanSkipPreviousAndNext()
-        // Clear TV lyrics when song changes (TV: fresh fetch per song)
-        val isTv = context.applicationContext.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_LEANBACK)
-        if (isTv) {
-            tvLyricsFlow.value = null
-        }
     }
 
     override fun onTimelineChanged(
