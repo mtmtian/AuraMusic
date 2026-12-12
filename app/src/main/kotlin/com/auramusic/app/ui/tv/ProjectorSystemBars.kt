@@ -5,6 +5,8 @@
 
 package com.auramusic.app.ui.tv
 
+import android.graphics.Color
+import android.os.Build
 import android.view.Window
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.ime
@@ -18,11 +20,22 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.auramusic.app.BuildConfig
 
+@Suppress("DEPRECATION") // Older Android versions draw the window's own bar colors.
 internal fun Window.hideProjectorSystemBars() {
     if (!BuildConfig.PROJECTOR_BUILD) return
     // On API 28 regaining focus can briefly re-inset the window by a status-bar
     // height. Keep its bounds fixed so bringIntoView does not scroll the focused row.
     WindowCompat.setDecorFitsSystemWindows(this, false)
+    // While a dialog owns focus the host decor can paint the status-bar background
+    // even with SystemUI hidden. Both windows must be transparent in those insets.
+    if (Build.VERSION.SDK_INT < 35) {
+        statusBarColor = Color.TRANSPARENT
+        navigationBarColor = Color.TRANSPARENT
+        if (Build.VERSION.SDK_INT >= 29) {
+            isStatusBarContrastEnforced = false
+            isNavigationBarContrastEnforced = false
+        }
+    }
     WindowCompat.getInsetsController(this, decorView).apply {
         systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         hide(WindowInsetsCompat.Type.systemBars())

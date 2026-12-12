@@ -88,6 +88,8 @@ python3 ../work/remote.py ../evidence/p1/projector home-search \
 
 ## 第二期证据
 
+整合版在两套 ARM64 模拟器上按键复测。每套设备用同一签名包，检查已安装文件的 SHA-256。另装开发版执行本地音频和播放列表仪器测试。对应日志在 `../evidence/p2/integration/` 与各设备的逐键目录。上一轮 108 项 JVM 检查通过，含 102 项电视用例。API 28 的 11 项仪器测试用于检查播放逻辑、定时、随机和源替换。抽屉开关、系统栏与真实播放需另外核查，详见 [重复问题](../../review.md)。
+
 - 模拟器的逐项遥控器结果、构建日志与前后截图见 `../evidence/p2`，签名包和校验和见 `../evidence/apk`。二期使用 `../work/p2-drive.py` 对每次按键保存焦点节点、坐标和截图，逐项结果见 `../work/p2-out/report.md`。测试 APK 用 `am instrument -w com.auramusic.app.debug.test/androidx.test.runner.AndroidJUnitRunner` 运行，网络播放记录和本地音频测试结果分别记录。
 - 两架构、各语言的包标签对照见 `../evidence/p2/label-compare.md`。系统桌面截图和应用内部截图分别留档。
 - 真机上的 32 位 ARM 播放、遥控器连发速率和实际投影清晰度尚未验证。
