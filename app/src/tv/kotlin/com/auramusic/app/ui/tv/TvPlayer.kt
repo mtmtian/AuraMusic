@@ -478,7 +478,8 @@ fun TvPlayerScreen(
                     return@onPreviewKeyEvent true
                 }
                 interaction++
-                if (event.key == Key.DirectionUp && overlay == null) {
+                // Let the seek bar's own Up destination return to Play first.
+                if (event.key == Key.DirectionUp && overlay == null && focusedTransport !== seekFocus) {
                     wakeKey = event.key
                     openOverlay(TvPlayerOverlay.Content, focusedTransport)
                     return@onPreviewKeyEvent true
@@ -537,6 +538,7 @@ fun TvPlayerScreen(
                     val queueMenuFocus = remember { FocusRequester() }
                     val qualityMenuFocus = remember { FocusRequester() }
                     val captionsMenuFocus = remember { FocusRequester() }
+                    val exitFullFocus = remember { FocusRequester() }
                     Column(
                         Modifier.align(Alignment.BottomCenter).fillMaxWidth()
                             .onSizeChanged { size -> transportHeight = with(density) { size.height.toDp() } }
@@ -584,6 +586,7 @@ fun TvPlayerScreen(
                                     painter = painterResource(R.drawable.fullscreen_exit),
                                     contentDescription = stringResource(R.string.tv_exit_fullscreen),
                                     tint = Color.White, modifier = Modifier.focusProperties { canFocus = overlay == null },
+                                    focusRequester = exitFullFocus, onFocused = { focusedTransport = exitFullFocus },
                                 )
                             }
                         }
