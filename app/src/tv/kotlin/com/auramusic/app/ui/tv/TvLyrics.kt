@@ -7,6 +7,7 @@ package com.auramusic.app.ui.tv
 
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.lazy.LazyColumn
@@ -77,10 +78,13 @@ internal fun TvLyrics(
         val target = active.coerceAtLeast(0)
         val viewport = state.layoutInfo
         val item = viewport.visibleItemsInfo.firstOrNull { it.index == target }
-        if (item == null ||
-            !tvLyricFitsViewport(item.offset, item.size, viewport.viewportStartOffset, viewport.viewportEndOffset)
-        ) {
-            state.scrollToItem(target)
+        if (item == null) {
+            state.animateScrollToItem(target)
+        } else {
+            val viewportCenter = (viewport.viewportStartOffset + viewport.viewportEndOffset) / 2
+            val itemCenter = item.offset + item.size / 2
+            val delta = itemCenter - viewportCenter
+            if (kotlin.math.abs(delta) > 2) state.animateScrollBy(delta.toFloat())
         }
     }
     val scrollModifier = if (lines.isNotEmpty() && timed.isEmpty() && tabsFocus != FocusRequester.Default) {
