@@ -43,6 +43,99 @@ class TvPlayerPresentationTest {
     }
 
     @Test
+    fun lyricsAreTheDefaultPlayerContentWithoutPlayableVideo() {
+        for (availability in listOf(TvLyricsAvailability.Synced, TvLyricsAvailability.Plain)) {
+            val state = track.videoResult(track.videoRequest, TvVideoAvailability.Unavailable)
+                .lyricsResult(track.lyricsRequest, availability)
+            assertEquals(TvContent.Lyrics, state.content)
+            assertEquals(TvContent.Lyrics, state.trackChanged("next")
+                .lyricsResult(state.trackChanged("next").lyricsRequest, availability).content)
+        }
+    }
+
+    @Test
+    fun fullscreenWaitsForVideoToBeTerminalBeforeAutoShowingLyrics() {
+        val state = track.lyricsResult(track.lyricsRequest, TvLyricsAvailability.Plain)
+        val fullscreen = TvPlayerFullscreenState(state.track)
+        assertFalse(fullscreen.visible(state))
+        val available = state.videoResult(state.videoRequest, TvVideoAvailability.Available)
+        assertFalse(fullscreen.visible(available))
+        val unavailable = state.videoResult(state.videoRequest, TvVideoAvailability.Unavailable)
+        assertTrue(fullscreen.visible(unavailable))
+        val failure = state.videoResult(state.videoRequest, TvVideoAvailability.Available)
+            .videoResult(state.videoRequest, TvVideoAvailability.Failed)
+        assertTrue(fullscreen.visible(failure))
+    }
+
+    @Test
+    fun fullscreenVideoFailureFallsBackToLyricsOrQueueWithoutAFlash() {
+        val lyrics = track.lyricsResult(track.lyricsRequest, TvLyricsAvailability.Synced)
+        val fullscreen = TvPlayerFullscreenState(lyrics.track)
+        val available = lyrics.videoResult(lyrics.videoRequest, TvVideoAvailability.Available)
+        assertFalse(fullscreen.visible(available))
+        val failed = available.videoResult(available.videoRequest, TvVideoAvailability.Failed)
+        assertTrue(fullscreen.visible(failed))
+
+        val noLyrics = track.videoResult(track.videoRequest, TvVideoAvailability.Available)
+            .videoResult(track.videoRequest, TvVideoAvailability.Failed)
+        assertFalse(TvPlayerFullscreenState(noLyrics.track).visible(noLyrics))
+    }
+
+    @Test
+    fun fullscreenCanExitAndReenterPerTrackAndQueueChoiceLocksSplitMode() {
+        val lyrics = track.videoResult(track.videoRequest, TvVideoAvailability.Unavailable)
+            .lyricsResult(track.lyricsRequest, TvLyricsAvailability.Synced)
+        val auto = TvPlayerFullscreenState(lyrics.track)
+        assertTrue(auto.visible(lyrics))
+        val split = auto.exit()
+        assertFalse(split.visible(lyrics))
+        assertTrue(split.enter().visible(lyrics))
+
+        val queue = lyrics.choose(TvContent.Queue)
+        val queueMode = auto.choose(TvContent.Queue)
+        assertFalse(queueMode.visible(queue))
+        val lyricsAgain = queue.choose(TvContent.Lyrics)
+        assertTrue(queueMode.choose(TvContent.Lyrics).visible(lyricsAgain))
+
+        val repeatOccurrence = lyrics.trackChanged("song", newOccurrence = true)
+            .videoResult(TvPlayerPresentation().trackChanged("song").videoRequest, TvVideoAvailability.Unavailable)
+        val fresh = lyrics.trackChanged("song", newOccurrence = true)
+            .let { it.videoResult(it.videoRequest, TvVideoAvailability.Unavailable) }
+            .let { it.lyricsResult(it.lyricsRequest, TvLyricsAvailability.Synced) }
+        assertFalse(auto.visible(repeatOccurrence))
+        assertTrue(TvPlayerFullscreenState(fresh.track).visible(fresh))
+    }
+
+    @Test
+    fun manualLyricsSelectionAndQueueFocusPreventLateVideoFromTakingOver() {
+        val withLyrics = track.videoResult(track.videoRequest, TvVideoAvailability.Available)
+            .lyricsResult(track.lyricsRequest, TvLyricsAvailability.Synced)
+        val manualLyrics = withLyrics.choose(TvContent.Lyrics)
+        val state = TvPlayerFullscreenState(manualLyrics.track).choose(TvContent.Lyrics)
+        val lateReady = manualLyrics.videoResult(manualLyrics.videoRequest, TvVideoAvailability.Ready)
+        assertEquals(TvContent.Lyrics, lateReady.content)
+        assertTrue(state.visible(lateReady)) // an explicit lyric choice is the requested presentation
+        assertTrue(state.enter().visible(lateReady))
+
+        val terminal = withLyrics.videoResult(withLyrics.videoRequest, TvVideoAvailability.Failed)
+        val auto = TvPlayerFullscreenState(terminal.track)
+        assertFalse(auto.visible(terminal, userBrowsing = true))
+        assertTrue(auto.visible(terminal, userBrowsing = false))
+    }
+
+    @Test
+    fun choosingVideoFromSplitRestoresFullscreenAndQualityChangesKeepIt() {
+        val video = track.withVideo().choose(TvContent.Video)
+        val mode = TvPlayerFullscreenState(video.track).exit().choose(TvContent.Video)
+        assertTrue(mode.visible(video, userBrowsing = true))
+        val pending = video.newVideoRequest().let { it.videoResult(it.videoRequest, TvVideoAvailability.Available) }
+        assertTrue(mode.visible(pending, changingQuality = true))
+        assertFalse(mode.visible(pending.videoResult(pending.videoRequest, TvVideoAvailability.Failed), changingQuality = true))
+        assertFalse(mode.visible(video.choose(TvContent.Queue)))
+        assertFalse(mode.visible(track.withVideo(), userBrowsing = true))
+    }
+
+    @Test
     fun lateLyricsDoNotDisplacePlayingVideo() {
         val video = track.withVideo()
         assertEquals(TvContent.Video, video.lyricsResult(video.lyricsRequest, TvLyricsAvailability.Plain).content)

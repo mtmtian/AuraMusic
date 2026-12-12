@@ -37,6 +37,7 @@ import androidx.compose.material.icons.filled.HighQuality
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.RepeatOne
 import androidx.compose.material.icons.filled.Shuffle
@@ -271,13 +272,14 @@ private enum class TvPlayerOverlay { Content, Queue, Quality, Captions }
 @Composable
 fun TvPlayerScreen(
     playerConnection: PlayerConnection?,
-    isFullScreen: Boolean,
-    onFullScreenChange: (Boolean) -> Unit,
+    onFullscreenVisibilityChange: (Boolean) -> Unit,
     onVideoVisibilityChange: (Boolean) -> Unit,
 ) {
     val pc = playerConnection ?: LocalPlayerConnection.current
     val player by pc?.service?.playerFlow?.collectAsState() ?: remember { mutableStateOf(null) }
     val isPlaying by pc?.isPlaying?.collectAsState() ?: remember { mutableStateOf(false) }
+    val playbackError by pc?.error?.collectAsState() ?: remember { mutableStateOf(null) }
+    val retryable = playbackError != null
     val song by pc?.currentSong?.collectAsState(initial = null) ?: remember { mutableStateOf(null) }
     val windows by pc?.queueWindows?.collectAsState() ?: remember { mutableStateOf(emptyList()) }
     val index by pc?.currentWindowIndex?.collectAsState() ?: remember { mutableStateOf(-1) }
@@ -298,8 +300,18 @@ fun TvPlayerScreen(
     val track = media.metadata
     val lyrics = media.lyrics
     val content = presentation.content
-    val showVideo = videoEnabled && content == TvContent.Video
     val trackKey = presentation.track
+    var fullscreenState by remember(trackKey) { mutableStateOf(TvPlayerFullscreenState(trackKey)) }
+    var overlay by remember(trackKey) { mutableStateOf<TvPlayerOverlay?>(null) }
+    var splitPaneFocused by remember(trackKey) { mutableStateOf(false) }
+    var qualityTransition by remember(trackKey) { mutableStateOf(false) }
+    val full = fullscreenState.visible(presentation, userBrowsing = splitPaneFocused, changingQuality = qualityTransition)
+    val showVideo = full && videoEnabled && content == TvContent.Video
+
+    DisposableEffect(full) {
+        onFullscreenVisibilityChange(full)
+        onDispose { onFullscreenVisibilityChange(false) }
+    }
 
     DisposableEffect(showVideo) {
         onVideoVisibilityChange(showVideo)
@@ -317,14 +329,9 @@ fun TvPlayerScreen(
         }
     }
 
-    var overlay by remember(trackKey) { mutableStateOf<TvPlayerOverlay?>(null) }
-    var qualityTransition by remember(trackKey) { mutableStateOf(false) }
     var qualityFailed by remember(trackKey) { mutableStateOf<VideoQuality?>(null) }
     var qualityJob by remember { mutableStateOf<Job?>(null) }
     val qualityScope = rememberCoroutineScope()
-    val full = showVideo || (
-        qualityTransition && videoEnabled && presentation.wantsVideo && presentation.video == TvVideoAvailability.Available
-    ) || isFullScreen
     var timerOpen by remember { mutableStateOf(false) }
     val timer = pc?.service?.sleepTimer
 
@@ -339,7 +346,6 @@ fun TvPlayerScreen(
     val contentFocus = remember { FocusRequester() }
     val overlayFocus = remember { FocusRequester() }
     val emptyCloseFocus = remember { FocusRequester() }
-    var splitPaneFocused by remember { mutableStateOf(false) }
     val primaryStart = when {
         track != null -> playFocus
         presentation.hasQueue -> contentFocus
@@ -368,19 +374,18 @@ fun TvPlayerScreen(
 
     fun selectContent(choice: TvContent) {
         media.choose(choice)
-        if (choice != TvContent.Video) onFullScreenChange(false)
+        fullscreenState = fullscreenState.choose(choice)
         if (overlay != null) closeOverlay()
     }
 
     LaunchedEffect(trackKey) {
-        onFullScreenChange(false)
         qualityJob?.cancel()
     }
     val hasOnlyQueue = track == null && presentation.hasQueue
     LaunchedEffect(full, track != null, hasOnlyQueue) {
         if (!full) overlay = null
         withFrameNanos { }
-        primaryStart.requestFocus()
+        if (overlay == null && !splitPaneFocused && !timerOpen) primaryStart.requestFocus()
     }
     LaunchedEffect(content) {
         if (splitPaneFocused && !full) {
@@ -397,10 +402,10 @@ fun TvPlayerScreen(
         }
         requestedFocus = null
     }
-    LaunchedEffect(full, isPlaying, interaction, overlay, timerOpen) {
+    LaunchedEffect(full, trackKey, isPlaying, retryable, interaction, overlay, timerOpen) {
         if (!full) return@LaunchedEffect
         controlsVisible = true
-        if (isPlaying && overlay == null && !timerOpen) {
+        if (isPlaying && !retryable && overlay == null && !timerOpen) {
             delay(5000)
             controlsVisible = false
         }
@@ -417,7 +422,9 @@ fun TvPlayerScreen(
         when {
             overlay != null -> closeOverlay()
             controlsVisible -> controlsVisible = false
-            else -> onFullScreenChange(false)
+            else -> {
+                fullscreenState = fullscreenState.exit()
+            }
         }
     }
 
@@ -454,7 +461,9 @@ fun TvPlayerScreen(
     val navigator = LocalTvNavigator.current
     val seek: (Boolean) -> Unit = { forward -> player?.seekWithinTvItem(forward) }
     val skip: (Boolean) -> Unit = { forward -> pc?.let { TvPlayback.skip(it, forward) } }
-    val togglePlay: () -> Unit = { pc?.togglePlayPause() }
+    val togglePlay: () -> Unit = {
+        if (retryable) pc?.play() else pc?.togglePlayPause()
+    }
     val onSelectWindow: (Timeline.Window, Boolean) -> Unit = { window, current ->
         if (current) togglePlay() else player?.seekToTvQueueWindow(window.uid)
     }
@@ -525,7 +534,7 @@ fun TvPlayerScreen(
                             lyrics, position,
                             Modifier.fillMaxSize().padding(
                                 start = 100.dp, end = 48.dp, top = 44.dp,
-                                bottom = transportHeight + 8.dp,
+                                bottom = if (controlsVisible) transportHeight + 8.dp else 32.dp,
                             ),
                             full = true,
                         )
@@ -550,7 +559,7 @@ fun TvPlayerScreen(
                         TvPlayerTitle(track.title, track.artists.joinToString(", ") { it.name }, Color.White)
                         TvTransport(
                             modifier = Modifier.align(Alignment.CenterHorizontally),
-                            playFocus = playFocus, size = 40.dp, enabled = overlay == null, isPlaying = isPlaying,
+                            playFocus = playFocus, size = 40.dp, enabled = overlay == null, isPlaying = isPlaying, retryable = retryable,
                             skip = skip, seek = seek, togglePlay = togglePlay,
                             onFocused = { focusedTransport = it },
                         ) {
@@ -580,9 +589,9 @@ fun TvPlayerScreen(
                                     modifier = Modifier.focusProperties { canFocus = overlay == null },
                                     onFocused = { focusedTransport = captionsMenuFocus },
                                 )
-                            } else if (isFullScreen) {
+                            } else {
                                 TvPlayerControlButton(
-                                    { onFullScreenChange(false) },
+                                    { fullscreenState = fullscreenState.exit() },
                                     painter = painterResource(R.drawable.fullscreen_exit),
                                     contentDescription = stringResource(R.string.tv_exit_fullscreen),
                                     tint = Color.White, modifier = Modifier.focusProperties { canFocus = overlay == null },
@@ -616,7 +625,8 @@ fun TvPlayerScreen(
                                 TvTransport(
                                     modifier = Modifier.focusProperties { up = contentFocus },
                                     playFocus = playFocus, upFocus = contentFocus, size = (leftWidth / 6).coerceAtMost(36.dp),
-                                    enabled = true, isPlaying = isPlaying, skip = skip, seek = seek, togglePlay = togglePlay,
+                                    enabled = true, isPlaying = isPlaying, retryable = retryable,
+                                    skip = skip, seek = seek, togglePlay = togglePlay,
                                 )
                                 val videoShuffled = videoQueueState.queueOrder != null
                                 val isShuffled = if (guest) videoShuffled else shuffled
@@ -647,7 +657,7 @@ fun TvPlayerScreen(
                                         else pc?.startRadioSeamlessly()
                                     },
                                     onTimer = { timerOpen = timer != null },
-                                    onFullscreen = { onFullScreenChange(true) },
+                                    onFullscreen = { fullscreenState = fullscreenState.enter() },
                                     onLike = { pc?.toggleLike() },
                                 )
                             }
@@ -788,6 +798,7 @@ private fun TvTransport(
     size: Dp,
     enabled: Boolean,
     isPlaying: Boolean,
+    retryable: Boolean,
     skip: (Boolean) -> Unit,
     seek: (Boolean) -> Unit,
     togglePlay: () -> Unit,
@@ -814,8 +825,16 @@ private fun TvTransport(
             size = size, modifier = button, focusRequester = rewindFocus, onFocused = { onFocused(rewindFocus) },
         )
         TvPlayerControlButton(
-            togglePlay, if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-            contentDescription = stringResource(if (isPlaying) R.string.pause else R.string.play),
+            togglePlay, when {
+                retryable -> Icons.Filled.Refresh
+                isPlaying -> Icons.Filled.Pause
+                else -> Icons.Filled.PlayArrow
+            },
+            contentDescription = stringResource(when {
+                retryable -> R.string.retry
+                isPlaying -> R.string.pause
+                else -> R.string.play
+            }),
             size = size + 6.dp, focusRequester = playFocus, modifier = button, onFocused = { onFocused(playFocus) },
         )
         TvPlayerControlButton(

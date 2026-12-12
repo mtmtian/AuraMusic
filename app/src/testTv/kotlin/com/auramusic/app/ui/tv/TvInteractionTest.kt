@@ -5,6 +5,10 @@
 
 package com.auramusic.app.ui.tv
 
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -88,6 +92,21 @@ class TvInteractionTest {
         assertNull(returned.pending)
         assertFalse(returned.usedRemote)
         assertFalse(returned.maySetDefaultFocus)
+    }
+
+    @Test fun remoteInputBetweenHomeLoadAndFirstCardLayoutPreventsDefaultFocus() = runBlocking {
+        for (moved in listOf(false, true)) {
+            val visit = TvFocusVisit(null) {}
+            val layout = CompletableDeferred<Unit>()
+            val granted = async(start = CoroutineStart.UNDISPATCHED) {
+                visit.canFocusHomeAfterLayout { layout.await() }
+            }
+            assertFalse(granted.isCompleted)
+            if (moved) visit.noteInput()
+            layout.complete(Unit)
+            assertEquals(!moved, granted.await())
+            if (moved) assertFalse(visit.canFocusHomeAfterLayout { error("Already moved") })
+        }
     }
 
     @Test fun lateLyricsRespectTheManualQueueChoice() {

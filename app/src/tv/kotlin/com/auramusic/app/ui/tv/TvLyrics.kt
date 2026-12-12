@@ -16,6 +16,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -69,7 +70,9 @@ internal fun TvLyrics(
     )
     val spacing = 10.dp
     val scrollStep = with(LocalDensity.current) { (lyricStyle.lineHeight.toPx() + spacing.toPx()) * 3 }
-    LaunchedEffect(state, active) {
+    // Recheck the current line when the transport reappears over the lower part of the screen.
+    val viewportHeight by remember(state) { derivedStateOf { state.layoutInfo.viewportSize.height } }
+    LaunchedEffect(state, active, viewportHeight) {
         if (timed.isEmpty()) return@LaunchedEffect
         val target = active.coerceAtLeast(0)
         val viewport = state.layoutInfo

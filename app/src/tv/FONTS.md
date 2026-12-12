@@ -1,6 +1,6 @@
 # TV lyric fonts
 
-`TvFonts.kt` selects the bundled CJK lyric face with `UseSerifLyrics`. The default is the Serif trial. The Sans face is smaller and has more uniform strokes at projection distance. Both faces supply real 700 outlines to lyrics. The rest of the TV UI uses the selected UI family and Android fallbacks. Latin lyric runs use the existing Manrope at its 700 axis setting, or the Android bold sans family on Android 6 and 7.
+`TvFonts.kt` selects Source Han Serif SC Bold for Chinese lyrics in both fullscreen and split layouts. The Sans subset remains available for build-time comparisons via `UseSerifLyrics`. Both faces supply real 700 outlines. The rest of the TV UI uses the selected UI family and Android fallbacks. Latin lyric runs use the existing Manrope at its 700 axis setting, or the Android bold sans family on Android 6 and 7.
 
 The CJK OTFs are in [TV font resources](res/font/). Their unmodified upstream OFL 1.1 notices ship with the TV app in [font-licenses](assets/font-licenses/). The subset families are renamed to Projector Lyric Serif and Projector Lyric Sans to respect Adobe's reserved font name. These inputs are in the `tv` source set.
 

@@ -12,6 +12,40 @@ internal enum class TvLyricsAvailability { Unknown, Synced, Plain, None }
 internal data class TvTrackRequest(val mediaId: String?, val generation: Long)
 internal data class TvContentRequest(val track: TvTrackRequest, val generation: Int)
 
+/** A user override belongs to one queue occurrence, not just a media id. */
+internal data class TvPlayerFullscreenState(
+    val track: TvTrackRequest,
+    val manualFullscreen: Boolean = false,
+    val splitLocked: Boolean = false,
+) {
+    fun enter() = copy(manualFullscreen = true, splitLocked = false)
+    fun exit() = copy(manualFullscreen = false, splitLocked = true)
+    fun choose(content: TvContent) = when (content) {
+        TvContent.Queue -> exit()
+        TvContent.Lyrics -> enter()
+        TvContent.Video -> TvPlayerFullscreenState(track)
+        else -> this
+    }
+
+    fun visible(
+        presentation: TvPlayerPresentation,
+        userBrowsing: Boolean = false,
+        changingQuality: Boolean = false,
+    ): Boolean {
+        if (presentation.track != track || track.mediaId == null) return false
+        if (manualFullscreen) return true
+        if (splitLocked || presentation.manual == TvContent.Queue) return false
+        if (userBrowsing && presentation.manual == null) return false
+        if (changingQuality && presentation.wantsVideo) return true
+        return when (presentation.content) {
+            TvContent.Video -> true
+            TvContent.Lyrics -> presentation.manual == TvContent.Lyrics || !presentation.videoEnabled ||
+                presentation.video == TvVideoAvailability.Unavailable || presentation.video == TvVideoAvailability.Failed
+            else -> false
+        }
+    }
+}
+
 internal data class TvPlayerPresentation(
     val track: TvTrackRequest = TvTrackRequest(null, 0),
     val video: TvVideoAvailability = TvVideoAvailability.Unknown,

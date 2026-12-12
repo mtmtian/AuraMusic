@@ -566,8 +566,7 @@ enum class TvSection(val label: Int) {
                      when (currentDestination) {
                          is TvDestination.Player -> TvPlayerScreen(
                              playerConnection = playerConnection,
-                             isFullScreen = playerFullscreen,
-                             onFullScreenChange = { playerFullscreen = it },
+                             onFullscreenVisibilityChange = { playerFullscreen = it },
                              onVideoVisibilityChange = {
                                  playerVideoVisible = it
                                  if (it) isScreensaverActive = false
@@ -1015,18 +1014,17 @@ fun TvHomeScreen(
         LocalInputModeManager.current.inputMode == InputMode.Keyboard
     var initialCardFocused by remember(visit) { mutableStateOf(false) }
     LaunchedEffect(windowFocused, hasCards, isLoading, playerConnection != null, visit) {
-        if (!windowFocused || initialCardFocused || visit?.maySetDefaultFocus == false) {
-            return@LaunchedEffect
+        if (!windowFocused || initialCardFocused) return@LaunchedEffect
+        if (!hasCards && (isLoading || playerConnection == null)) return@LaunchedEffect
+        val canFocus = visit.canFocusHomeAfterLayout {
+            if (hasCards) {
+                snapshotFlow {
+                    homeListState.layoutInfo.visibleItemsInfo.any { it.key != "refresh" }
+                }.first { it }
+            }
+            androidx.compose.runtime.withFrameNanos { }
         }
-        if (hasCards) {
-            snapshotFlow {
-                homeListState.layoutInfo.visibleItemsInfo.any { it.key != "refresh" }
-            }.first { it }
-        } else if (isLoading || playerConnection == null) {
-            return@LaunchedEffect
-        }
-        androidx.compose.runtime.withFrameNanos { }
-        if (visit?.maySetDefaultFocus != false) {
+        if (canFocus) {
             val granted = homeFocus.requestFocus(FocusDirection.Enter)
             if (hasCards && granted) initialCardFocused = true
         }

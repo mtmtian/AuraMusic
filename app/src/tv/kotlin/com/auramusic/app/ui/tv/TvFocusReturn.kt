@@ -67,6 +67,13 @@ internal class TvFocusVisit(initial: TvFocusBookmark?, private val save: (TvFocu
     }
 }
 
+// Loading a shelf and laying out its first card can both outlive the initial focus decision.
+internal suspend fun TvFocusVisit?.canFocusHomeAfterLayout(awaitLayout: suspend () -> Unit): Boolean {
+    if (this?.maySetDefaultFocus == false) return false
+    awaitLayout()
+    return this?.maySetDefaultFocus != false
+}
+
 internal val LocalTvFocusVisit = staticCompositionLocalOf<TvFocusVisit?> { null }
 
 @Composable
