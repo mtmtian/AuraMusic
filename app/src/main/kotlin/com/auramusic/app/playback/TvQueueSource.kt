@@ -15,16 +15,21 @@ internal fun ExoPlayer.swapTvSource(index: Int, source: MediaSource) {
     val wasCurrent = currentMediaItemIndex == index
     val position = currentPosition
     val timeline = currentTimeline
-    val order = IntArray(timeline.windowCount)
+    // Insert the replacement immediately after the old slot in BOTH traversal orders.
+    // Removing the old slot then selects its replacement even in repeat-one or shuffle.
+    val order = IntArray(timeline.windowCount + 1)
+    var offset = 0
     var next = timeline.getFirstWindowIndex(true)
-    for (i in order.indices) {
-        order[i] = next
+    repeat(timeline.windowCount) {
+        order[offset++] = if (next > index) next + 1 else next
+        if (next == index) order[offset++] = index + 1
         next = timeline.getNextWindowIndex(next, Player.REPEAT_MODE_OFF, true)
     }
 
     addMediaSource(index + 1, source)
-    // Removing first could advance to a different song in shuffle mode.
-    if (wasCurrent) seekTo(index + 1, position)
+    setShuffleOrder(DefaultShuffleOrder(order, System.currentTimeMillis()))
     removeMediaItem(index)
-    if (order.size == mediaItemCount) setShuffleOrder(DefaultShuffleOrder(order, System.currentTimeMillis()))
+    // Finish all timeline mutations before the seek. Media3 dispatches timeline changes
+    // first in an analytics batch, so a trailing mutation could invert the event times.
+    if (wasCurrent) seekTo(index, position)
 }

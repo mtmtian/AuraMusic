@@ -55,6 +55,7 @@ import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.datasource.cache.CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR
+import androidx.media3.datasource.cache.ContentMetadata
 import androidx.media3.datasource.cache.SimpleCache
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
@@ -2606,10 +2607,8 @@ class MusicService :
         mediaItem: MediaItem?,
         reason: Int,
     ) {
-        // Skip transitions triggered by our own MergingMediaSource injection.
-        // The merged source has MediaItem.EMPTY which would cause false "new
-        // song" detection and resetVideoMode(), destroying ongoing video switch
-        // state (originalAudioMediaItem, currentMediaMetadata, etc.)
+        // Swapping sources can change the window UID without changing the song.
+        // On TV the first merged source retains the original audio item's media ID.
         if (isInjectingVideoSource) {
             Timber.d("onMediaItemTransition: Skipping - video source injection in progress")
             return
@@ -3682,7 +3681,7 @@ class MusicService :
                     ),
                 ),
             )
-        if (isTv) {
+        if (isTv || com.auramusic.app.BuildConfig.PROJECTOR_BUILD) {
             playerCacheBuilder.setCacheWriteDataSinkFactory(null)
         }
         return CacheDataSource
@@ -3756,13 +3755,22 @@ class MusicService :
                 return@Factory dataSpec
             }
 
-            if (downloadCache.isCached(
-                    mediaId,
-                    dataSpec.position,
-                    if (dataSpec.length >= 0) dataSpec.length else 1
-                ) ||
-                playerCache.isCached(mediaId, dataSpec.position, CHUNK_LENGTH)
-            ) {
+            val projector = com.auramusic.app.BuildConfig.PROJECTOR_BUILD
+            val cached = if (projector) {
+                // An unresolved catalog ID is not a playable URI. Only allow it through
+                // for a complete cached read, never for a cached prefix followed by a gap.
+                val key = requireNotNull(dataSpec.key)
+                fun entireRead(cache: SimpleCache): Boolean {
+                    val end = ContentMetadata.getContentLength(cache.getContentMetadata(key))
+                    val size = tvReadLength(dataSpec.position, dataSpec.length, end) ?: return false
+                    return cache.isCached(key, dataSpec.position, size)
+                }
+                entireRead(downloadCache) || entireRead(playerCache)
+            } else {
+                downloadCache.isCached(mediaId, dataSpec.position, if (dataSpec.length >= 0) dataSpec.length else 1) ||
+                    playerCache.isCached(mediaId, dataSpec.position, CHUNK_LENGTH)
+            }
+            if (cached) {
                 scope.launch(Dispatchers.IO) { recoverSong(mediaId) }
                 return@Factory dataSpec
             }
@@ -3854,6 +3862,10 @@ class MusicService :
                 }
                 recoverSong(mediaId, nonNullPlayback)
             }
+
+            // DataSpec already carries the absolute seek offset. Keep the original range,
+            // just as we do on a hit in songUrlCache, including reads after a URL expires.
+            if (projector) return@Factory dataSpec.withUri(streamUri).withRequestHeaders(nonNullPlayback.streamHeaders)
 
             // Subrange the resolved spec to the requested position. The old code
             // subranged at dataSpec.uriPositionOffset (always 0), so every chunked

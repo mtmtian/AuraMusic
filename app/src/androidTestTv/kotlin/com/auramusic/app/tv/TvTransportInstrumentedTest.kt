@@ -9,7 +9,9 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.Timeline
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.analytics.PlaybackStatsListener
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.source.MergingMediaSource
 import androidx.media3.exoplayer.source.ShuffleOrder.DefaultShuffleOrder
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -35,16 +37,22 @@ class TvTransportInstrumentedTest {
     @Test
     fun attachingAndRetiringPictureKeepsPositionAndShuffleOrder() = withFixture { player, main ->
         val factory = DefaultMediaSourceFactory(InstrumentationRegistry.getInstrumentation().targetContext)
+        lateinit var original: MediaItem
         main {
             player.setShuffleOrder(DefaultShuffleOrder(intArrayOf(1, 0, 2), 99L))
             player.shuffleModeEnabled = true
             player.seekTo(1, 375L)
-            val original = player.getMediaItemAt(1)
+            original = player.getMediaItemAt(1)
             val attached = original.buildUpon().build()
-            player.swapTvSource(1, factory.createMediaSource(attached))
+            player.addAnalyticsListener(PlaybackStatsListener(false, null))
+            val merged = MergingMediaSource(factory.createMediaSource(attached), factory.createMediaSource(original))
+            player.swapTvSource(1, merged)
+            assertEquals("second", player.currentMediaItem?.mediaId)
             assertTrue(player.currentMediaItem === attached)
             assertEquals(375L, player.currentPosition)
             assertEquals(0, player.nextMediaItemIndex)
+        }
+        main {
             player.seekToNext()
             player.seekTo(120L)
             player.swapTvSource(1, factory.createMediaSource(original))
