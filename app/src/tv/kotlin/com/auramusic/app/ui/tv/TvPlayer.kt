@@ -288,7 +288,7 @@ fun TvPlayerScreen(
     val shuffled by pc?.shuffleModeEnabled?.collectAsState() ?: remember { mutableStateOf(false) }
     val guest by pc?.guestVideoActive?.collectAsState() ?: remember { mutableStateOf(false) }
     val videoQueueState by VideoPlaybackManager.uiState.collectAsState()
-    val isPlaying = if (guest) videoQueueState.isPlaying else audioPlaying
+    val isPlaying = audioPlaying
     val advancing = if (guest) videoQueueState.isPlaying else audioAdvancing
     val videoQueue = if (guest) videoQueueState.tvQueue() else emptyList()
     val guestId = if (guest) videoQueueState.session?.videoId else null

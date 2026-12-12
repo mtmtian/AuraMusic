@@ -146,12 +146,12 @@ class TvFeedbackTest {
             val unexpected = json.parseToJsonElement(
                 """{"responseContext":{},"continuationContents":{"$name":{"unknown":[]}}}""",
             ).jsonObject
-            assertTrue(runCatching { unexpected.tvResponse() }.isFailure)
+            assertTrue(runCatching { unexpected.tvResponse(TvFeed.Albums) }.isFailure)
         }
         val empty = json.parseToJsonElement(
             """{"responseContext":{},"continuationContents":{"gridContinuation":{"items":[]}}}""",
         ).jsonObject
-        assertTrue(empty.tvResponse().libraryRows(TvFeed.Albums).rows.single().items.isEmpty())
+        assertTrue(empty.tvResponse(TvFeed.Albums).rows.single().items.isEmpty())
     }
 
     @Test fun likedPlaylistDoesNotFollowAdjacentRecommendations() {
@@ -189,6 +189,32 @@ class TvFeedbackTest {
         assertTrue(runCatching { page.libraryRows(TvFeed.Likes) }.isFailure)
         val home = response(""""continuationContents":{"sectionListContinuation":{"contents":[],"continuations":[{}]}}""")
         assertTrue(runCatching { home.homeRows() }.isFailure)
+    }
+
+    @Test fun standaloneFirstAndAppendedContinuationUseOuterCursor() {
+        val next = """[{"nextContinuationData":{"continuation":"next"}}]"""
+        val first = response(""""contents":{"sectionListRenderer":{"contents":[
+            {"musicPlaylistShelfRenderer":{"contents":[]}}
+        ],"continuations":$next}}""")
+        assertEquals("next", first.libraryRows(TvFeed.Likes).next)
+        val append = response(""""continuationContents":{"sectionListContinuation":{"contents":[],"continuations":$next}},
+            "onResponseReceivedActions":[{"appendContinuationItemsAction":{"continuationItems":[]}}]""")
+        assertEquals("next", append.libraryRows(TvFeed.Likes).next)
+        val broken = response(""""continuationContents":{"musicPlaylistShelfContinuation":{"contents":[]}},
+            "onResponseReceivedActions":[{"appendContinuationItemsAction":{}}]""")
+        assertTrue(runCatching { broken.libraryRows(TvFeed.Likes) }.isFailure)
+    }
+
+    @Test fun embeddedAlbumGridCursorIsValidatedBeforeDecoding() {
+        fun grid(command: String) = json.parseToJsonElement(
+            """{"responseContext":{},"continuationContents":{"gridContinuation":{"items":[
+              {"musicTwoRowItemRenderer":{"navigationEndpoint":{"browseEndpoint":{"browseId":"MPREb_a"}},
+               "title":{"runs":[{"text":"Album"}]},"thumbnailRenderer":{}}},
+              {"continuationItemRenderer":{"continuationEndpoint":{"continuationCommand":$command}}}
+            ]}}}""",
+        ).jsonObject.tvResponse(TvFeed.Albums)
+        assertEquals("next", grid("""{"token":"next"}""").next)
+        assertTrue(runCatching { grid("{}") }.isFailure)
     }
 
     @Test fun measuredLineCenteredWithEdgePaddingAndVariableHeights() {

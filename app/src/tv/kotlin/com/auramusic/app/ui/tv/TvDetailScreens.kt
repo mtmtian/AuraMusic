@@ -223,6 +223,7 @@ fun TvAlbumDetailScreen(albumId: String, playerConnection: PlayerConnection?, on
         focusRequester = focusRequester,
         onNavigateUp = onNavigateUp,
         showLikeButton = showAlbumLike && (localAlbum != null || ytAlbum.value != null),
+        accountSaved = LocalTvCatalog.current?.saved(TvFeed.Albums, albumId) == true,
         isLiked = isAlbumLiked,
         onLikeClick = onAlbumLikeClick,
         // Who made it, so the canvas is looked up by the same pair the phone asks in.
@@ -300,14 +301,18 @@ fun TvArtistDetailScreen(artistId: String, playerConnection: PlayerConnection?, 
         .filterNot { remote -> localSongs.any { it.id == remote.id } }
         .map { DisplaySong.YouTubeSong(it) })
     val context = LocalContext.current
-    val sections = page?.sections.orEmpty().filter { section ->
-        (section.items.firstOrNull() as? SongItem)?.album == null
+    val catalog = LocalTvCatalog.current
+    val sections = page?.sections.orEmpty().mapNotNull { section ->
+        if ((section.items.firstOrNull() as? SongItem)?.album != null) return@mapNotNull null
+        val visible = catalog?.session?.filter(section.items).orEmpty()
+        if (visible.isEmpty()) null else section.copy(items = visible)
     }
     TvDetailLayout(
         title = displayTitle, subtitle = page?.monthlyListenerCount.orEmpty(), meta = "",
         thumbnailUrl = displayThumbnail, displaySongs = tracks, playerConnection = playerConnection,
         playAllTitle = displayTitle, onBackClick = onBackClick, focusRequester = focusRequester,
         onNavigateUp = onNavigateUp, showLikeButton = true, isLiked = isSubscribed,
+        accountSaved = catalog?.saved(TvFeed.Artists, artistId) == true,
         onLikeClick = onSubscribeClick, backdropArtist = displayTitle, roundArtwork = true,
     ) {
         sections.forEachIndexed { index, section ->
@@ -439,6 +444,7 @@ fun TvArtistDetailScreen(artistId: String, playerConnection: PlayerConnection?, 
         focusRequester = focusRequester,
         onNavigateUp = onNavigateUp,
         showLikeButton = isYtPlaylist && (localPlaylist != null || ytPlaylist.value != null),
+        accountSaved = !isLikedMusic && catalog?.saved(TvFeed.Playlists, remoteId) == true,
         isLiked = isLiked,
         onLikeClick = onLikeClick,
         loading = (likes?.loading == true && displaySongs.isEmpty()) || isYtPlaylist && displaySongs.isEmpty() && ytSongs.value == null && ytError == null,
@@ -512,6 +518,7 @@ private fun TvDetailLayout(
     focusRequester: FocusRequester? = null,
     onNavigateUp: (() -> Unit)? = null,
     showLikeButton: Boolean = false,
+    accountSaved: Boolean = false,
     isLiked: Boolean = false,
     onLikeClick: () -> Unit = {},
     /** Who the page belongs to, for the canvas backdrop. Null when there is nobody. */
@@ -568,7 +575,10 @@ private fun TvDetailLayout(
                         if (playerConnection != null) navigator.navigate(TvDestination.Player)
                     }
                 }
-                if (showLikeButton) {
+                if (accountSaved) {
+                    // The catalog is read-only. Do not offer a duplicate cloud action based on absent Room metadata.
+                    Text("In your YouTube Music library", style = MaterialTheme.typography.bodySmall)
+                } else if (showLikeButton) {
                     TvSecondaryButton(
                         stringResource(if (roundArtwork) { if (isLiked) R.string.subscribed else R.string.subscribe } else { if (isLiked) R.string.liked else R.string.like }),
                         Modifier.fillMaxWidth().then(if (displaySongs.isEmpty()) Modifier.focusRequester(entryFocus) else Modifier),

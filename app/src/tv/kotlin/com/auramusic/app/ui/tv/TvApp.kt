@@ -366,7 +366,7 @@ enum class TvSection(val label: Int) {
       val activePlayer by playerConnection?.service?.playerFlow?.collectAsState()
           ?: remember { mutableStateOf(null) }
       val playing = if (guestVideoPlaying) videoUiState.isPlaying else tvActuallyPlaying(activePlayer)
-      val pauseAction = if (guestVideoPlaying) videoUiState.isPlaying else isPlayingState.value
+      val pauseAction = isPlayingState.value
       val resumed = TvPlaybackWindow(playing)
       val idleEligible = resumed && playing && !guestVideoPlaying && currentMediaMetadata != null &&
           !navigator.hasDetail && sectionState.value in listOf(TvSection.HOME, TvSection.LIBRARY) &&

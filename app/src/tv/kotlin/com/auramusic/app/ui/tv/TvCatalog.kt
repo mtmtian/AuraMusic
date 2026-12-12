@@ -92,14 +92,16 @@ internal class TvCatalog(val session: TvSession, private val scope: CoroutineSco
     private suspend fun request(feed: TvFeed, next: String?): TvPage {
         suspend fun fetch(id: String): TvPage {
             check(session.ready())
-            val response = YouTube.tvBrowse(id, next, session.authenticated(feed)).tvResponse()
-            return if (feed == TvFeed.Home) response.homeRows() else response.libraryRows(feed)
+            return YouTube.tvBrowse(id, next, session.authenticated(feed)).tvResponse(feed)
         }
         // Do not treat the general library (FEmusic_liked_videos) as likes.
         // Verify an empty generated playlist against the alternate playlist route.
         if (feed != TvFeed.Likes || next != null) return fetch(feed.browseId)
         return tvLikedPage(::fetch)
     }
+
+    fun saved(feed: TvFeed, id: String): Boolean =
+        session.authenticated(feed) && get(feed).completeItems().any { it.id == id }
 
     fun refreshLibrary() {
         TvFeed.entries.filter { it != TvFeed.Home }.forEach { load(it, refresh = true) }
@@ -173,14 +175,26 @@ private val tvJson = Json { ignoreUnknownKeys = true; explicitNulls = false }
 
 // Shared response classes default missing arrays to empty. Validate before decoding so
 // a changed wire format cannot turn a partial library into a successful final page.
-internal fun JsonObject.tvResponse(): BrowseResponse {
+internal fun JsonObject.tvResponse(feed: TvFeed): TvPage {
     val continuation = get("continuationContents") as? JsonObject
     fun requireList(parent: JsonObject?, field: String) {
         if (parent != null) check(parent[field] is JsonArray)
     }
+    val gridTokens = mutableSetOf<String>()
+    fun inspectGrid(grid: JsonObject?) {
+        if (grid == null) return
+        requireList(grid, "items")
+        for (item in grid.getValue("items") as JsonArray) {
+            val marker = item.jsonObject["continuationItemRenderer"] ?: continue
+            val cursor = tvJson.decodeFromJsonElement<ContinuationItemRenderer>(marker)
+            val token = cursor.continuationEndpoint?.continuationCommand?.token
+            check(!token.isNullOrBlank())
+            gridTokens += token
+        }
+    }
     val sections = continuation?.get("sectionListContinuation") as? JsonObject
     requireList(sections, "contents")
-    requireList(continuation?.get("gridContinuation") as? JsonObject, "items")
+    inspectGrid(continuation?.get("gridContinuation") as? JsonObject)
     requireList(continuation?.get("musicPlaylistShelfContinuation") as? JsonObject, "contents")
     requireList(continuation?.get("musicShelfContinuation") as? JsonObject, "contents")
     val first = get("contents") as? JsonObject
@@ -194,9 +208,13 @@ internal fun JsonObject.tvResponse(): BrowseResponse {
         val list = source["sectionListRenderer"] as? JsonObject ?: source
         (list["contents"] as? JsonArray)?.forEach {
             requireList(it.jsonObject["musicPlaylistShelfRenderer"] as? JsonObject, "contents")
+            inspectGrid(it.jsonObject["gridRenderer"] as? JsonObject)
         }
     }
-    return tvJson.decodeFromJsonElement(this)
+    val response = tvJson.decodeFromJsonElement<BrowseResponse>(this)
+    if (feed == TvFeed.Home) return response.homeRows()
+    check(gridTokens.size <= 1)
+    return response.libraryRows(feed, gridTokens.singleOrNull())
 }
 
 private fun BrowseResponse.sections() =
@@ -232,14 +250,15 @@ internal fun BrowseResponse.homeRows(): TvPage {
     return TvPage(rows, (first?.continuations ?: more?.continuations).tvToken())
 }
 
-internal fun BrowseResponse.libraryRows(feed: TvFeed): TvPage {
+internal fun BrowseResponse.libraryRows(feed: TvFeed, gridToken: String? = null): TvPage {
     val first = sections()
     val more = continuationContents
     val list = first?.contents ?: more?.sectionListContinuation?.contents
     val grids = list.orEmpty().mapNotNull { it.gridRenderer }
     val playlists = list.orEmpty().mapNotNull { it.musicPlaylistShelfRenderer }
     val shelves = list.orEmpty().mapNotNull { it.musicShelfRenderer } + listOfNotNull(more?.musicShelfContinuation)
-    val actions = onResponseReceivedActions.orEmpty().mapNotNull { it.appendContinuationItemsAction?.continuationItems }
+    val actions = onResponseReceivedActions.orEmpty().mapNotNull { it.appendContinuationItemsAction }
+        .map { checkNotNull(it.continuationItems) }
     check(grids.isNotEmpty() || more?.gridContinuation != null || playlists.isNotEmpty() ||
         more?.musicPlaylistShelfContinuation != null || shelves.any { it.contents != null } || actions.isNotEmpty())
     val cards = grids.flatMap { it.items } + more?.gridContinuation?.items.orEmpty()
@@ -275,21 +294,21 @@ internal fun BrowseResponse.libraryRows(feed: TvFeed): TvPage {
             check(!it.continuationEndpoint?.continuationCommand?.token.isNullOrBlank())
         }
     }
-    val standalone = more?.sectionListContinuation?.takeIf { section ->
-        section.contents.all { it.musicPlaylistShelfRenderer != null }
-    }
-    val next = actions.flatten().getContinuation() ?: entries.getContinuation() ?: when {
+    // Outer cursors belong to the result only if no other shelf could own them.
+    val standalone = list.orEmpty().all { it.musicPlaylistShelfRenderer != null }
+    val outer = if (feed != TvFeed.Likes || standalone) {
+        more?.sectionListContinuation?.continuations.tvToken() ?: first?.continuations.tvToken()
+    } else null
+    val own = when {
         playlistPage -> playlists.firstNotNullOfOrNull { it.continuations.tvToken() }
             ?: more?.musicPlaylistShelfContinuation?.continuations.tvToken()
-            ?: standalone?.continuations.tvToken()
         grids.isNotEmpty() || more?.gridContinuation != null ->
-            grids.firstNotNullOfOrNull { it.continuations.tvToken() }
+            gridToken ?: grids.firstNotNullOfOrNull { it.continuations.tvToken() }
                 ?: more?.gridContinuation?.continuations.tvToken()
         else -> shelves.firstNotNullOfOrNull { it.continuations.tvToken() }
-            ?: if (feed == TvFeed.Likes) null else more?.sectionListContinuation?.continuations.tvToken()
-                ?: first?.continuations.tvToken()
     }
-    check(valid.isNotEmpty() || cards.isEmpty() && entries.all { it.continuationItemRenderer != null } &&
+    val next = actions.flatten().getContinuation() ?: entries.getContinuation() ?: own ?: outer
+    check(valid.isNotEmpty() || (cards.isEmpty() || gridToken != null) && entries.all { it.continuationItemRenderer != null } &&
         (entries.isEmpty() || next != null))
     return TvPage(listOf(TvShelfData(feed.name, valid)), next)
 }
