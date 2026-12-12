@@ -10,6 +10,9 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -24,6 +27,9 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 
 internal class TvFocusVisit(initial: TvFocusBookmark?, private val save: (TvFocusBookmark) -> Unit) {
+    private var last = initial
+    var usedRemote = false
+        private set
     var pending by mutableStateOf(initial)
         private set
     var target by mutableStateOf<TvFocusKey?>(null)
@@ -35,7 +41,18 @@ internal class TvFocusVisit(initial: TvFocusBookmark?, private val save: (TvFocu
 
     fun focused(bookmark: TvFocusBookmark) {
         if (pending != null && target != bookmark.key) return
+        last = bookmark
         save(bookmark)
+        cancel()
+    }
+
+    fun restoreLast(): Boolean {
+        pending = last
+        return pending != null
+    }
+
+    fun noteInput() {
+        usedRemote = true
         cancel()
     }
 
@@ -60,20 +77,21 @@ internal fun restoreTvFocusGroup(
     keys: List<TvFocusKey>,
     listState: LazyListState,
     firstIndex: Int = 0,
+    columns: Int = 1,
     ready: Boolean = true,
     onEmpty: () -> Unit = {},
 ) {
     val visit = LocalTvFocusVisit.current ?: return
     val saved = visit.pending?.takeIf { it.key.section == section } ?: return
-    LaunchedEffect(visit, saved, ready, keys, firstIndex) {
+    LaunchedEffect(visit, saved, ready, keys, firstIndex, columns) {
         if (!ready) return@LaunchedEffect
         val target = saved.targetIn(keys)
         if (target == null) {
             visit.cancel()
             onEmpty()
         } else {
-            val index = firstIndex + keys.indexOf(target)
-            if (listState.layoutInfo.visibleItemsInfo.none { it.key == target.lazyKey }) {
+            val index = firstIndex + keys.indexOf(target) / columns
+            if (listState.layoutInfo.visibleItemsInfo.none { it.index == index }) {
                 listState.scrollToItem(index)
             }
             visit.select(saved, target)
@@ -130,10 +148,14 @@ internal fun <T> TvShelf(
     LazyRow(
         state = state,
         modifier = modifier,
-        horizontalArrangement = Arrangement.spacedBy(TvSpacing.safeVertical),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp),
     ) {
         itemsIndexed(items, key = { index, _ -> keys[index].lazyKey }) { index, item ->
-            content(item, Modifier.tvFocusItem(keys[index], index))
+            content(item, Modifier.tvFocusItem(keys[index], index).focusProperties {
+                if (index == 0) left = FocusRequester.Cancel
+                if (index == items.lastIndex) right = FocusRequester.Cancel
+            })
         }
     }
 }

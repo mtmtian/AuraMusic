@@ -63,7 +63,7 @@ internal fun TvSeekBar(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(38.dp)
+            .height(19.dp)
             .onFocusChanged {
                 focused = it.isFocused
                 onFocused(it.isFocused)
@@ -77,13 +77,13 @@ internal fun TvSeekBar(
             }
             .semantics { contentDescription = description }
             .focusable()
-            .border(2.dp, if (focused) MaterialTheme.colorScheme.onSurface else Color.Transparent, RoundedCornerShape(8.dp))
-            .padding(horizontal = 8.dp),
+            .border(1.dp, if (focused) MaterialTheme.colorScheme.onSurface else Color.Transparent, RoundedCornerShape(4.dp))
+            .padding(horizontal = 4.dp),
         contentAlignment = Alignment.Center,
     ) {
         LinearProgressIndicator(
             progress = { progress.coerceIn(0f, 1f) },
-            modifier = Modifier.fillMaxWidth().height(6.dp),
+            modifier = Modifier.fillMaxWidth().height(3.dp),
         )
     }
 }

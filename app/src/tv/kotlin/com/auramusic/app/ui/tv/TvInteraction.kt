@@ -46,6 +46,14 @@ internal data class TvBackLayers(
     }
 }
 
+internal fun tvManualQueueIndex(current: Int, size: Int, forward: Boolean, repeatAll: Boolean): Int? {
+    if (current !in 0 until size || size < 2) return null
+    val next = current + if (forward) 1 else -1
+    if (next in 0 until size) return next
+    if (!repeatAll) return null
+    return if (forward) 0 else size - 1
+}
+
 internal fun isInitialTvPress(isDown: Boolean, repeatCount: Int): Boolean =
     isDown && repeatCount == 0
 

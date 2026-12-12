@@ -67,11 +67,13 @@ object TvPlayback {
         navigator: TvNavigator?,
         item: SongItem,
         withRadio: Boolean = false,
+        openVideo: Boolean = true,
     ) {
+        if (openCurrent(playerConnection, navigator, item.id)) return
         if (isVideo(item)) {
             playVideo(
                 context = context,
-                navigator = navigator,
+                navigator = navigator.takeIf { openVideo },
                 videoId = item.id,
                 title = item.title,
                 channelName = item.artists.joinToString(", ") { it.name },
@@ -80,7 +82,7 @@ object TvPlayback {
             // song's radio. A song picked from a playlist or album keeps that list.
             if (withRadio) VideoPlaybackManager.startRadio(item.id)
         } else {
-            playerConnection?.playQueue(YouTubeQueue(WatchEndpoint(videoId = item.id)))
+            playerConnection?.playQueue(YouTubeQueue(WatchEndpoint(videoId = item.id), item.toMediaMetadata()))
         }
     }
 
@@ -90,11 +92,13 @@ object TvPlayback {
         playerConnection: PlayerConnection?,
         navigator: TvNavigator?,
         song: Song,
+        openVideo: Boolean = true,
     ) {
+        if (openCurrent(playerConnection, navigator, song.id)) return
         if (song.song.isVideo) {
             playVideo(
                 context = context,
-                navigator = navigator,
+                navigator = navigator.takeIf { openVideo },
                 videoId = song.id,
                 title = song.title,
                 channelName = song.artists.firstOrNull()?.name.orEmpty(),
@@ -104,6 +108,29 @@ object TvPlayback {
                 YouTubeQueue.radio(song.toMediaMetadata()),
             )
         }
+    }
+
+    internal fun openCurrent(player: PlayerConnection?, navigator: TvNavigator?, id: String): Boolean {
+        if (navigator == null || player == null) return false
+        val activeId = if (player.guestVideoActive.value) VideoPlaybackManager.uiState.value.session?.videoId
+        else player.mediaMetadata.value?.id
+        if (id != activeId) return false
+        navigator.navigate(TvDestination.Player)
+        return true
+    }
+
+    internal fun skip(player: PlayerConnection, forward: Boolean) {
+        if (!player.guestVideoActive.value) {
+            if (forward) player.seekToNext() else player.seekToPrevious()
+            return
+        }
+        val state = VideoPlaybackManager.uiState.value
+        val queue = state.tvQueue()
+        val index = queue.indexOfFirst { it.videoId == state.session?.videoId }
+        val target = tvManualQueueIndex(
+            index, queue.size, forward, player.player.repeatMode == androidx.media3.common.Player.REPEAT_MODE_ALL,
+        )
+        if (target != null) VideoPlaybackManager.playFromQueue(queue[target])
     }
 
     /** Whether this shelf item is a video rather than a song. */

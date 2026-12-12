@@ -8,6 +8,12 @@ package com.auramusic.app.ui.tv
 import android.content.Context
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.clickable
@@ -299,265 +305,32 @@ fun TvArtistDetailScreen(artistId: String, playerConnection: PlayerConnection?, 
         }
     }
 
-    // Structure content similar to mobile app
-    var backButtonFocused by remember { mutableStateOf(false) }
-    val backButtonFocus = focusRequester ?: remember { FocusRequester() }
-
-    val nowPlaying by playerConnection?.mediaMetadata?.collectAsState(null) ?: remember { mutableStateOf(null) }
-    // Click handler shared across all YouTube items
-    val videoContext = LocalContext.current
-    val onYTClick: (com.auramusic.innertube.models.YTItem) -> Unit = { item ->
-        when (item) {
-            is SongItem -> TvPlayback.playVideoOrSong(videoContext, playerConnection, navigator, item)
-            is AlbumItem -> {
-                val browseId = item.browseId
-                if (browseId != null) {
-                    navigator.navigate(TvDestination.Album(browseId))
-                } else {
-                    playerConnection?.playQueue(
-                        com.auramusic.app.playback.queues.YouTubeQueue(
-                            com.auramusic.innertube.models.WatchEndpoint(playlistId = item.playlistId)
-                        )
-                    )
-                }
-            }
-            is ArtistItem -> item.id?.let { navigator.navigate(TvDestination.Artist(it)) }
-            is PlaylistItem -> navigator.navigate(TvDestination.Playlist(item.id))
-            is EpisodeItem -> playerConnection?.playQueue(
-                com.auramusic.app.playback.queues.YouTubeQueue(
-                    com.auramusic.innertube.models.WatchEndpoint(videoId = item.id)
-                )
-            )
-            is PodcastItem -> item.id?.let { navigator.navigate(TvDestination.Playlist(it)) }
-            else -> {}
-        }
+    val page = ytArtistPage.value
+    val tracks = localSongs.map { DisplaySong.LocalSong(it) } + ytSongs
+        .filterNot { remote -> localSongs.any { it.id == remote.id } }
+        .map { DisplaySong.YouTubeSong(it) }
+    val context = LocalContext.current
+    val sections = page?.sections.orEmpty().filter { section ->
+        (section.items.firstOrNull() as? SongItem)?.album == null
     }
-
-    LaunchedEffect(Unit) {
-        runCatching { backButtonFocus.requestFocus() }
-    }
-
-    // Behind the whole screen, not inside any one row: the artist's own picture stays
-    // put while the shelves scroll under it.
-    Box(modifier = Modifier.fillMaxSize()) {
-        TvCanvasBackdrop(
-            // An artist is looked up by who they are, not by a title of their own -
-            // the same shape the phone asks in, which is what makes the two agree on
-            // which canvas this is.
-            backdropTitle = null,
-            backdropArtist = displayTitle,
-            imageUrl = displayThumbnail,
-        )
-
-    LazyColumn(
-        modifier = Modifier
-            .fillMaxSize()
-            .onPreviewKeyEvent { event ->
-                if (event.type == KeyEventType.KeyDown && event.key == Key.DirectionUp) {
-                    if (backButtonFocused) {
-                        onNavigateUp?.invoke()
-                        true
-                    } else {
-                        false // Let LazyColumn handle normal focus movement
-                    }
-                } else {
-                    false
-                }
-            },
-        contentPadding = PaddingValues(start = 48.dp, top = 95.dp, end = 48.dp, bottom = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(32.dp),
+    TvDetailLayout(
+        title = displayTitle, subtitle = page?.monthlyListenerCount.orEmpty(), meta = "",
+        thumbnailUrl = displayThumbnail, displaySongs = tracks, playerConnection = playerConnection,
+        playAllTitle = displayTitle, onBackClick = onBackClick, focusRequester = focusRequester,
+        onNavigateUp = onNavigateUp, showLikeButton = true, isLiked = isSubscribed,
+        onLikeClick = onSubscribeClick, backdropArtist = displayTitle, roundArtwork = true,
     ) {
-        // Header section
-        item {
-            // Back button with TV navigation
-            IconButton(
-                onClick = onBackClick,
-                modifier = Modifier
-                    .padding(bottom = 16.dp)
-                    .size(64.dp)
-                    .focusRequester(backButtonFocus)
-                    .onFocusChanged {
-                        backButtonFocused = it.isFocused
-                    }
-                    .border(
-                        width = if (backButtonFocused) 3.dp else 0.dp,
-                        color = if (backButtonFocused) MaterialTheme.colorScheme.primary else Color.Transparent,
-                        shape = RoundedCornerShape(12.dp)
-                    ),
-            ) {
-                Icon(
-                    Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = "Back",
-                    tint = MaterialTheme.colorScheme.onBackground,
-                    modifier = Modifier.size(32.dp)
-                )
-            }
-
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(24.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(220.dp)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.surfaceVariant),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    AsyncImage(
-                        model = displayThumbnail,
-                        contentDescription = displayTitle,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                }
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(
-                        text = displayTitle,
-                        style = MaterialTheme.typography.headlineLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onBackground,
-                        maxLines = 2,
-                    )
-                    Text(
-                        text = "Artist",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                    )
-
-                    // Artist about info like mobile app - positioned to the right of thumbnail
-                    ytArtistPage.value?.let { page ->
-                        page.subscriberCountText?.let { subscribers ->
-                            Text(
-                                text = subscribers,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        page.monthlyListenerCount?.let { listeners ->
-                            Text(
-                                text = listeners,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        // Artist description
-                        val description = page.description
-                        val descriptionRuns = page.descriptionRuns
-                        if (!description.isNullOrEmpty() || !descriptionRuns.isNullOrEmpty()) {
-                            Spacer(modifier = Modifier.height(8.dp))
-                            Text(
-                                text = "About",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onBackground,
-                            )
-                            Text(
-                                text = description ?: descriptionRuns?.joinToString("") { it.text } ?: "",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                lineHeight = 20.sp,
-                                maxLines = 3,
-                            )
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        TvPrimaryButton(label = "Play all") {
-                            val allSongs = if (localSongs.isNotEmpty()) {
-                                localSongs.map { DisplaySong.LocalSong(it) }
-                            } else {
-                                ytSongs.map { DisplaySong.YouTubeSong(it) }
-                            }
-                            playerConnection.playAll(allSongs, displayTitle)
-                        }
-                        TvSecondaryButton(label = "Shuffle") {
-                            val allSongs = if (localSongs.isNotEmpty()) {
-                                localSongs.map { DisplaySong.LocalSong(it) }
-                            } else {
-                                ytSongs.map { DisplaySong.YouTubeSong(it) }
-                            }
-                            playerConnection.playAll(allSongs.shuffled(), displayTitle)
-                        }
-                        TvSecondaryButton(label = if (isSubscribed) "Subscribed" else "Subscribe") {
-                            onSubscribeClick()
-                        }
-                    }
-                }
-            }
-        }
-
-        // Local Songs section
-        if (localSongs.isNotEmpty()) {
-            item {
-                Text(
-                    text = "Songs",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onBackground,
-                )
-            }
-            itemsIndexed(localSongs, key = { index, song -> "${index}_${song.id}" }) { index, song ->
-                SongRowItem(
-                    displaySong = DisplaySong.LocalSong(song),
-                    isCurrent = nowPlaying?.id == song.id,
-                    onClick = { playerConnection?.playSong(song) },
-                )
-            }
-        }
-
-        // Top Songs as a horizontal row (like the home screen)
-        if (ytSongs.isNotEmpty()) {
-            item(key = "top_songs") {
+        sections.forEachIndexed { index, section ->
+            item(key = "artist-section-$index") {
                 YouTubeSectionRow(
-                    title = "Top Songs",
-                    items = ytSongs.take(20),
-                    playerConnection = playerConnection,
-                    onYTItemClick = onYTClick,
+                    title = section.title, items = section.items,
+                    focusSection = "artist-shelf-$index", playerConnection = playerConnection,
+                    onYTItemClick = { handleYTSearchItemClick(context, it, playerConnection, navigator) },
                 )
             }
         }
-
-        // YouTube sections (Albums, Videos, Featured On, Playlists By Artist) as horizontal rows
-        ytArtistPage.value?.let { page ->
-            // Everything except the song lists, which are the songs above. Asking
-            // instead whether a section holds anything that is not a SongItem is what
-            // threw the Videos shelf away: YouTube builds it out of songs that happen
-            // to be videos, so the section looked like more of the song list and was
-            // dropped with it. What separates a song from a video is not its type but
-            // whether it belongs to an album - the same test the phone uses.
-            val nonSongSections = page.sections.filter { section ->
-                (section.items.firstOrNull() as? SongItem)?.album == null
-            }
-            nonSongSections.forEachIndexed { sectionIndex, section ->
-                item(key = "artist_section_$sectionIndex") {
-                    val sectionTitle = section.title.ifBlank { "More" }
-                    YouTubeSectionRow(
-                        title = sectionTitle,
-                        items = section.items,
-                        playerConnection = playerConnection,
-                        onYTItemClick = onYTClick,
-                    )
-                }
-            }
-        }
-
-        if (localSongs.isEmpty() && ytSongs.isEmpty() && (ytArtistPage.value?.sections?.isEmpty() != false)) {
-            item {
-                Text(
-                    text = "No content available for this artist.",
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-    }
+        val bio = page?.description ?: page?.descriptionRuns?.joinToString("") { it.text }
+        if (!bio.isNullOrBlank()) item(key = "artist-bio") { Text(bio, style = MaterialTheme.typography.bodyMedium) }
     }
 }
 
@@ -700,50 +473,23 @@ fun TvCanvasBackdrop(
      */
     scrimColor: Color? = null,
 ) {
-    // The TV used to resolve the canvas whatever the stored value said, because
-    // there was nowhere on a television to surface the setting. A switch now
-    // lives under Settings > Playback, so the stored preference leads here like
-    // everywhere else. The standing default stays on, which is what TV users
-    // have always seen, and those who never open the switch notice nothing.
-    val (auraCanvasEnabled, _) = rememberPreference(AuraCanvasEnabledKey, defaultValue = true)
-    Box(modifier = modifier.fillMaxSize()) {
-        if (BuildConfig.PROJECTOR_BUILD) {
-            AsyncImage(
-                model = imageUrl,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                alpha = 0.16f,
-                modifier = Modifier.fillMaxSize(),
-            )
-        } else if (!imageUrl.isNullOrBlank() || !backdropTitle.isNullOrBlank() || !backdropArtist.isNullOrBlank()) {
+    val (auraCanvasEnabled, _) = rememberPreference(AuraCanvasEnabledKey, defaultValue = false)
+    if (auraCanvasEnabled && (!imageUrl.isNullOrBlank() || !backdropTitle.isNullOrBlank() || !backdropArtist.isNullOrBlank())) {
+        Box(modifier.fillMaxSize()) {
             @UnstableApi
             AuraCanvasImage(
-                title = backdropTitle?.takeIf { it.isNotBlank() },
+                title = backdropTitle?.ifBlank { null },
                 artist = backdropArtist?.ifBlank { null },
                 album = backdropAlbum?.ifBlank { null },
                 staticImageUrl = imageUrl,
                 contentScale = ContentScale.Crop,
-                // Whatever the switch says, without the old hand-forced on.
-                alwaysEnabled = auraCanvasEnabled,
+                alwaysEnabled = true,
                 modifier = Modifier.fillMaxSize(),
             )
+            val behind = scrimColor ?: MaterialTheme.colorScheme.background
+            Box(Modifier.fillMaxSize().background(behind.copy(alpha = 0.82f)))
         }
-        // A backdrop is only a backdrop if what is written over it can still be read.
-        // Heavier towards the bottom, where the rows are densest, and never fully clear
-        // anywhere: a title sitting on a bright cover is unreadable at any distance.
-        val behind = scrimColor ?: MaterialTheme.colorScheme.background
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        0f to behind.copy(alpha = if (BuildConfig.PROJECTOR_BUILD) 0.4f else 0.72f),
-                        0.55f to behind.copy(alpha = if (BuildConfig.PROJECTOR_BUILD) 0.6f else 0.84f),
-                        1f to behind.copy(alpha = 0.94f),
-                    ),
-                ),
-        )
-    }
+    } else TvCoverWash(imageUrl, modifier)
 }
 
 @Composable
@@ -768,262 +514,105 @@ private fun TvDetailLayout(
     /** Set when the online source failed to load, so it is not shown as an empty collection. */
     errorMessage: String? = null,
     onRetry: (() -> Unit)? = null,
+    roundArtwork: Boolean = false,
+    extraContent: androidx.compose.foundation.lazy.LazyListScope.() -> Unit = {},
 ) {
-    val backButtonFocus = focusRequester ?: remember { FocusRequester() }
-    // A video from one of these rows is handed to the video pipeline, which takes a
-    // context, and it has to be shown rather than merely begun. Both are read here so
-    // the row below does not have to know where they came from.
+    val entryFocus = focusRequester ?: remember { FocusRequester() }
     val songContext = LocalContext.current
-    val songNavigator = LocalTvNavigator.current
+    val navigator = LocalTvNavigator.current
     val listState = rememberLazyListState()
+    val visit = LocalTvFocusVisit.current
     val trackKeys = remember(displaySongs) { tvFocusKeys("tracks", displaySongs.map { it.id }) }
-    restoreTvFocusGroup("tracks", trackKeys, listState, firstIndex = 2, ready = !loading) {
-        backButtonFocus.requestFocus()
+    restoreTvFocusGroup("tracks", trackKeys, listState, ready = !loading) {
+        if (!runCatching { entryFocus.requestFocus() }.getOrDefault(false)) onNavigateUp?.invoke()
     }
     val nowPlaying by playerConnection?.mediaMetadata?.collectAsState(null) ?: remember { mutableStateOf(null) }
-    // Tracks whether the back button currently holds focus. We only steal
-    // the up-key to escape to the top nav bar when this is true – otherwise
-    // we let Compose's normal focus traversal move focus between rows so
-    // the user doesn't jump straight to the top bar from mid-content.
-    var backButtonFocused by remember { mutableStateOf(false) }
-
-    LaunchedEffect(Unit) {
-        runCatching { backButtonFocus.requestFocus() }
-    }
-
-    // The backdrop sits behind the whole screen rather than inside any one row, so it
-    // stays put while the list scrolls under it instead of scrolling away with the
-    // first item.
-    Box(modifier = Modifier.fillMaxSize()) {
-        TvCanvasBackdrop(
-            backdropTitle = title,
-            backdropArtist = backdropArtist,
-            backdropAlbum = backdropAlbum,
-            imageUrl = thumbnailUrl,
-        )
-
-    LazyColumn(
-        state = listState,
-        modifier = Modifier
-            .fillMaxSize()
-            .onPreviewKeyEvent { event ->
-                if (event.type == KeyEventType.KeyDown && event.key == Key.DirectionUp) {
-                    if (backButtonFocused) {
-                        onNavigateUp?.invoke()
-                        true
-                    } else {
-                        false // Let LazyColumn handle normal focus movement
-                    }
-                } else {
-                    false
-                }
-            },
-        contentPadding = PaddingValues(start = 48.dp, top = 95.dp, end = 48.dp, bottom = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-        item(key = "header") {
-            // Back button
-            IconButton(
-                onClick = onBackClick,
-                modifier = Modifier
-                    .padding(bottom = 16.dp)
-                    .size(64.dp)
-                    .focusRequester(backButtonFocus)
-                    .onFocusChanged { state ->
-                        backButtonFocused = state.isFocused
-                    }
-                    .border(
-                        width = if (backButtonFocused) 3.dp else 0.dp,
-                        color = if (backButtonFocused) MaterialTheme.colorScheme.onSurface else Color.Transparent,
-                        shape = RoundedCornerShape(12.dp)
-                    ),
-            ) {
-                Icon(
-                    Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = "Back",
-                    tint = MaterialTheme.colorScheme.onBackground,
-                    modifier = Modifier.size(32.dp)
-                )
-            }
-
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(24.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(220.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(MaterialTheme.colorScheme.surfaceVariant),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    AsyncImage(
-                        model = thumbnailUrl,
-                        contentDescription = title,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                }
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(
-                        text = title,
-                        style = MaterialTheme.typography.headlineLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onBackground,
-                        maxLines = 2,
-                    )
-                    if (subtitle.isNotEmpty()) {
-                        Text(
-                            text = subtitle,
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                        )
-                    }
-                    if (meta.isNotEmpty()) {
-                        Text(
-                            text = meta,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        if (displaySongs.isNotEmpty()) {
-                            TvPrimaryButton(label = stringResource(R.string.play_all)) {
-                                playerConnection.playAll(displaySongs, playAllTitle)
-                            }
-                            TvSecondaryButton(label = stringResource(R.string.shuffle)) {
-                                playerConnection.playAll(displaySongs.shuffled(), playAllTitle)
-                            }
-                        }
-                        if (showLikeButton) {
-                            TvSecondaryButton(label = stringResource(if (isLiked) R.string.liked else R.string.like)) {
-                                onLikeClick()
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        item { Spacer(modifier = Modifier.height(8.dp)) }
-
-        itemsIndexed(displaySongs, key = { index, _ -> trackKeys[index].lazyKey }) { index, displaySong ->
-            SongRowItem(
-                displaySong = displaySong,
-                isCurrent = nowPlaying?.id == displaySong.id,
-                onClick = {
-                    if (playerConnection != null) {
-                        playerConnection.playDisplaySong(displaySong, songContext, songNavigator, displaySongs)
-                        if (songNavigator.current != TvDestination.Player) songNavigator.navigate(TvDestination.Player)
-                    }
-                },
-                modifier = Modifier.tvFocusItem(trackKeys[index], index),
-            )
-        }
-
-        if (displaySongs.isEmpty()) {
-            item {
-                when {
-                    loading -> TvLoadingScreen()
-                    errorMessage != null -> TvErrorScreen(errorMessage, onRetry = onRetry)
-                    else -> TvEmptyState(stringResource(R.string.playlist_is_empty))
-                }
-            }
+    LaunchedEffect(loading, displaySongs.isNotEmpty()) {
+        if (visit?.pending == null && visit?.usedRemote != true) {
+            androidx.compose.runtime.withFrameNanos { }
+            if (visit?.usedRemote != true && !runCatching { entryFocus.requestFocus() }.getOrDefault(false)) onNavigateUp?.invoke()
         }
     }
+
+    Box(Modifier.fillMaxSize()) {
+        TvCanvasBackdrop(title, backdropArtist, backdropAlbum, thumbnailUrl)
+        Row(
+            Modifier.fillMaxSize().padding(
+                start = TvSpacing.safeHorizontal, end = TvSpacing.safeHorizontal,
+                top = TvSpacing.barHeight + 10.dp, bottom = 20.dp,
+            ),
+            horizontalArrangement = Arrangement.spacedBy(36.dp),
+        ) {
+            Column(
+                Modifier.widthIn(max = 214.dp).weight(0.28f)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                TvCover(thumbnailUrl, Modifier.fillMaxWidth().aspectRatio(1f), if (roundArtwork) CircleShape else RoundedCornerShape(4.dp))
+                Text(title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                if (subtitle.isNotBlank()) Text(subtitle, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                if (meta.isNotBlank()) Text(meta, style = MaterialTheme.typography.bodySmall)
+                if (displaySongs.isNotEmpty()) {
+                    TvPrimaryButton(stringResource(R.string.play_all), Modifier.fillMaxWidth(), focusRequester = entryFocus) {
+                        playerConnection.playAll(displaySongs, playAllTitle)
+                    }
+                    TvSecondaryButton(stringResource(R.string.shuffle), Modifier.fillMaxWidth()) {
+                        playerConnection.playAll(displaySongs.shuffled(), playAllTitle)
+                    }
+                }
+                if (showLikeButton) {
+                    TvSecondaryButton(
+                        stringResource(if (roundArtwork) { if (isLiked) R.string.subscribed else R.string.subscribe } else { if (isLiked) R.string.liked else R.string.like }),
+                        Modifier.fillMaxWidth().then(if (displaySongs.isEmpty()) Modifier.focusRequester(entryFocus) else Modifier),
+                        onClick = onLikeClick,
+                    )
+                }
+            }
+            LazyColumn(
+                Modifier.weight(0.72f).fillMaxHeight(),
+                state = listState,
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                itemsIndexed(displaySongs, key = { index, _ -> trackKeys[index].lazyKey }) { index, song ->
+                    SongRowItem(
+                        displaySong = song,
+                        isCurrent = nowPlaying?.id == song.id,
+                        onClick = {
+                            if (!TvPlayback.openCurrent(playerConnection, navigator, song.id)) {
+                                playerConnection.playDisplaySong(song, songContext, null, displaySongs)
+                            }
+                        },
+                        modifier = Modifier.tvFocusItem(trackKeys[index], index),
+                        index = index + 1,
+                    )
+                }
+                if (displaySongs.isEmpty()) item {
+                    when {
+                        loading -> TvLoadingScreen()
+                        errorMessage != null -> TvErrorScreen(
+                            errorMessage, onRetry = onRetry, focusRequester = if (showLikeButton) null else entryFocus,
+                        )
+                        else -> if (!roundArtwork) TvEmptyState(stringResource(R.string.playlist_is_empty))
+                    }
+                }
+                extraContent()
+            }
+        }
     }
 }
 
 @Composable
-private fun SongRowItem(displaySong: DisplaySong, isCurrent: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    val isFocusedState = remember { mutableStateOf(false) }
-    val borderColor = if (isFocusedState.value) {
-        MaterialTheme.colorScheme.onSurface
-    } else {
-        Color.Transparent
-    }
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(16.dp),
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(8.dp))
-            .border(2.dp, borderColor, RoundedCornerShape(8.dp))
-            .onFocusChanged { isFocusedState.value = it.isFocused }
-            .clickable(onClick = onClick)
-            .padding(12.dp),
-    ) {
-        Box(
-            modifier = Modifier
-                .size(56.dp)
-                .clip(RoundedCornerShape(6.dp))
-                .background(MaterialTheme.colorScheme.surfaceVariant),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (displaySong.thumbnailUrl.isNullOrBlank()) {
-                Icon(
-                    imageVector = Icons.Filled.MusicNote,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(24.dp),
-                )
-            } else {
-                AsyncImage(
-                    model = displaySong.thumbnailUrl,
-                    contentDescription = displaySong.title,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
-                )
-            }
-        }
-        Column(modifier = Modifier.weight(1f)) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Text(
-                    text = displaySong.title,
-                    style = MaterialTheme.typography.bodyLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onBackground,
-                    maxLines = if (isFocusedState.value) Int.MAX_VALUE else 1,
-                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                )
-                if (displaySong.explicit) {
-                    Icon(
-                        painter = painterResource(com.auramusic.app.R.drawable.explicit),
-                        contentDescription = "Explicit",
-                        modifier = Modifier.size(16.dp),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-            Text(
-                text = displaySong.artists,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-            )
-            if (isCurrent) Text(
-                text = stringResource(R.string.now_playing),
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.primary,
-            )
-        }
-        // Duration if available
-        displaySong.duration?.let { duration ->
-            Text(
-                text = duration,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-    }
+private fun SongRowItem(
+    displaySong: DisplaySong,
+    isCurrent: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    index: Int? = null,
+) {
+    TvTrackRow(
+        displaySong.title, displaySong.artists, displaySong.thumbnailUrl, displaySong.duration, isCurrent,
+        modifier, index, displaySong.explicit, onClick,
+    )
 }
 
 private fun PlayerConnection?.playDisplaySong(

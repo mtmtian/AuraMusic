@@ -8,6 +8,10 @@ package com.auramusic.app.ui.tv
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
@@ -115,6 +119,7 @@ import kotlinx.coroutines.withContext
  import com.auramusic.app.ui.component.LocalMenuState
  import androidx.compose.ui.platform.LocalDensity
  import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
  import androidx.compose.ui.platform.LocalWindowInfo
  import androidx.compose.ui.viewinterop.AndroidView
  import androidx.media3.ui.AspectRatioFrameLayout
@@ -144,12 +149,12 @@ import kotlinx.coroutines.withContext
  private const val FULLSCREEN_TRANSPORT_SLOTS = 10
 
  @Composable
- private fun TvPlayerControlButton(
+ internal fun TvPlayerControlButton(
      onClick: () -> Unit,
      icon: androidx.compose.ui.graphics.vector.ImageVector? = null,
      painter: androidx.compose.ui.graphics.painter.Painter? = null,
      contentDescription: String,
-     size: androidx.compose.ui.unit.Dp = 72.dp,
+     size: androidx.compose.ui.unit.Dp = 36.dp,
      tint: Color = Color.White,
      focusRequester: FocusRequester? = null,
      modifier: Modifier = Modifier,
@@ -170,14 +175,14 @@ import kotlinx.coroutines.withContext
              }
              .background(
                  color = if (isFocusedState.value) {
-                     MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)
+                     TvFocusFill
                  } else {
                      Color.Transparent
                  },
                  shape = CircleShape,
              )
              .border(
-                 width = if (isFocusedState.value) 3.dp else 0.dp,
+                 width = if (isFocusedState.value) 1.5.dp else 0.dp,
                  color = if (isFocusedState.value) MaterialTheme.colorScheme.onSurface else Color.Transparent,
                  shape = CircleShape
              ),
@@ -186,14 +191,14 @@ import kotlinx.coroutines.withContext
              Icon(
                  icon,
                  contentDescription = contentDescription,
-                 tint = tint,
+                 tint = if (isFocusedState.value) TvFocusInk else tint,
                  modifier = Modifier.size(size * 0.6f)
              )
          } else if (painter != null) {
              Icon(
                  painter = painter,
                  contentDescription = contentDescription,
-                 tint = tint,
+                 tint = if (isFocusedState.value) TvFocusInk else tint,
                  modifier = Modifier.size(size * 0.6f)
              )
          }
@@ -208,7 +213,7 @@ import kotlinx.coroutines.withContext
   * same list the next button moves through.
   */
  @Composable
- private fun TvVideoQueueItem(
+ internal fun TvVideoQueueItem(
      item: com.auramusic.app.video.VideoPlaybackManager.RecommendationItem,
      isCurrent: Boolean,
      onClick: () -> Unit,
@@ -216,177 +221,35 @@ import kotlinx.coroutines.withContext
      focusRequester: FocusRequester? = null,
      onFocused: () -> Unit = {},
  ) {
-     val isFocusedState = remember { mutableStateOf(false) }
-     val bringIntoViewRequester = remember { BringIntoViewRequester() }
-     val bringIntoViewScope = rememberCoroutineScope()
-     val borderColor = if (isFocusedState.value) {
-         MaterialTheme.colorScheme.onSurface
-     } else {
-         Color.Transparent
-     }
-     val backgroundColor = when {
-         isFocusedState.value -> MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)
-         isCurrent -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
-         else -> MaterialTheme.colorScheme.surface.copy(alpha = 0.3f)
-     }
-
-     Row(
-         verticalAlignment = Alignment.CenterVertically,
-         horizontalArrangement = Arrangement.spacedBy(16.dp),
-         modifier = modifier
-             .fillMaxWidth()
-             .clip(RoundedCornerShape(8.dp))
-             .border(2.dp, borderColor, RoundedCornerShape(8.dp))
-             .bringIntoViewRequester(bringIntoViewRequester)
-             .onFocusChanged {
-                 isFocusedState.value = it.isFocused
-                 if (it.isFocused) {
-                     bringIntoViewScope.launch {
-                         runCatching { bringIntoViewRequester.bringIntoView() }
-                     }
-                     onFocused()
-                 }
-             }
-             .let { if (focusRequester != null) it.focusRequester(focusRequester) else it }
-             .clickable(onClick = onClick)
-             .background(backgroundColor)
-             .padding(12.dp),
-     ) {
-         Box(
-             modifier = Modifier
-                 .size(56.dp)
-                 .clip(RoundedCornerShape(6.dp))
-                 .background(MaterialTheme.colorScheme.surfaceVariant),
-         ) {
-             AsyncImage(
-                 model = item.thumbnail,
-                 contentDescription = item.title,
-                 contentScale = ContentScale.Crop,
-                 modifier = Modifier.fillMaxSize(),
-             )
-         }
-         Column(modifier = Modifier.weight(1f)) {
-             TvFocusTitle(
-                 title = item.title,
-                 focused = isFocusedState.value,
-             )
-             if (item.channelName.isNotBlank()) {
-                 Text(
-                     text = item.channelName,
-                     style = MaterialTheme.typography.bodySmall,
-                     color = Color.White.copy(alpha = 0.7f),
-                     maxLines = 1,
-                     overflow = TextOverflow.Ellipsis,
-                 )
-             }
-             if (isCurrent) Text(
-                 text = androidx.compose.ui.res.stringResource(R.string.now_playing),
-                 style = MaterialTheme.typography.labelLarge,
-                 color = MaterialTheme.colorScheme.primary,
-             )
-         }
-         if (item.durationText != null) {
-             Text(
-                 text = item.durationText,
-                 style = MaterialTheme.typography.bodySmall,
-                 color = Color.White.copy(alpha = 0.7f),
-             )
-         }
-     }
+     TvTrackRow(
+         item.title, item.channelName, item.thumbnail, item.durationText, isCurrent,
+         modifier.then(if (focusRequester == null) Modifier else Modifier.focusRequester(focusRequester))
+             .onFocusChanged { if (it.isFocused) onFocused() },
+         onClick = onClick,
+     )
  }
 
-  @Composable
-  private fun TvQueueItem(
-      window: Timeline.Window,
-      isCurrentSong: Boolean,
-      onClick: () -> Unit,
-      modifier: Modifier = Modifier,
-      focusRequester: FocusRequester? = null,
-      onFocused: () -> Unit = {},
-  ) {
-      val isFocusedState = remember { mutableStateOf(false) }
-      // Keeps the row the remote is actually on inside the panel, so pressing down
-      // past the bottom of the list scrolls instead of going nowhere.
-      val bringIntoViewRequester = remember { BringIntoViewRequester() }
-      val bringIntoViewScope = rememberCoroutineScope()
-      val borderColor = if (isFocusedState.value) {
-          MaterialTheme.colorScheme.onSurface
-      } else {
-          Color.Transparent
-      }
-      val backgroundColor = when {
-          isFocusedState.value -> MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)
-          isCurrentSong -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
-          else -> MaterialTheme.colorScheme.surface.copy(alpha = 0.3f)
-      }
-
-      val mediaItem = window.mediaItem
-          val metadata = mediaItem.mediaMetadata
-
-      Row(
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(16.dp),
-          modifier = modifier
-              .fillMaxWidth()
-              .clip(RoundedCornerShape(8.dp))
-              .border(2.dp, borderColor, RoundedCornerShape(8.dp))
-              .bringIntoViewRequester(bringIntoViewRequester)
-              .onFocusChanged {
-                  isFocusedState.value = it.isFocused
-                  if (it.isFocused) {
-                      bringIntoViewScope.launch {
-                          runCatching { bringIntoViewRequester.bringIntoView() }
-                      }
-                      onFocused()
-                  }
-              }
-              .let { if (focusRequester != null) it.focusRequester(focusRequester) else it }
-              .clickable(onClick = onClick)
-              .background(backgroundColor)
-              .padding(12.dp),
-      ) {
-          Box(
-              modifier = Modifier
-                  .size(56.dp)
-                  .clip(RoundedCornerShape(6.dp))
-                  .background(MaterialTheme.colorScheme.surfaceVariant),
-          ) {
-              AsyncImage(
-                  model = metadata?.artworkUri?.toString(),
-                  contentDescription = metadata?.title?.toString() ?: "Song",
-                  contentScale = ContentScale.Crop,
-                  modifier = Modifier.fillMaxSize(),
-              )
-          }
-           Column(modifier = Modifier.weight(1f)) {
-                TvFocusTitle(
-                    title = metadata?.title?.toString() ?: "Unknown title",
-                    focused = isFocusedState.value,
-                )
-                Text(
-                    text = metadata?.artist?.toString() ?: "",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (isCurrentSong) Text(
-                    text = androidx.compose.ui.res.stringResource(R.string.now_playing),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.primary,
-                )
-           }
-          // Duration
-          val durationMs = window.durationMs
-          if (durationMs > 0) {
-              Text(
-                  text = makeTimeString(durationMs),
-                  style = MaterialTheme.typography.bodySmall,
-                  color = MaterialTheme.colorScheme.onSurfaceVariant,
-              )
-          }
-      }
-  }
+@Composable
+internal fun TvQueueItem(
+    window: Timeline.Window,
+    isCurrentSong: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    focusRequester: FocusRequester? = null,
+    onFocused: () -> Unit = {},
+) {
+    val metadata = window.mediaItem.mediaMetadata
+    TvTrackRow(
+        metadata.title?.toString().orEmpty(),
+        metadata.artist?.toString().orEmpty(),
+        metadata.artworkUri?.toString(),
+        window.durationMs.takeIf { it > 0 }?.let(::makeTimeString),
+        isCurrentSong,
+        modifier.then(if (focusRequester == null) Modifier else Modifier.focusRequester(focusRequester))
+            .onFocusChanged { if (it.isFocused) onFocused() },
+        onClick = onClick,
+    )
+}
 
 /**
  * The resolutions a television is asked to fetch, best first.
@@ -428,8 +291,8 @@ private fun TvSubtitleOption(
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier
-            .clip(RoundedCornerShape(10.dp))
-            .border(2.dp, borderColor, RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(5.dp))
+            .border(1.dp, borderColor, RoundedCornerShape(5.dp))
             .background(
                 if (isFocused.value) {
                     MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)
@@ -451,7 +314,7 @@ private fun TvSubtitleOption(
             }
             .let { if (focusRequester != null) it.focusRequester(focusRequester) else it }
             .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 14.dp),
+            .padding(horizontal = 8.dp, vertical = 7.dp),
     ) {
         Column(modifier = Modifier.weight(1f)) {
             Text(
@@ -477,7 +340,7 @@ private fun TvSubtitleOption(
                 painter = painterResource(R.drawable.check),
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(22.dp),
+                modifier = Modifier.size(11.dp),
             )
         }
     }
@@ -504,8 +367,8 @@ private fun TvQualityOption(
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier
-            .clip(RoundedCornerShape(10.dp))
-            .border(2.dp, borderColor, RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(5.dp))
+            .border(1.dp, borderColor, RoundedCornerShape(5.dp))
             .background(
                 if (isFocused.value) {
                     MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)
@@ -527,7 +390,7 @@ private fun TvQualityOption(
             }
             .let { if (focusRequester != null) it.focusRequester(focusRequester) else it }
             .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 14.dp),
+            .padding(horizontal = 8.dp, vertical = 7.dp),
     ) {
         Column(modifier = Modifier.weight(1f)) {
             Text(
@@ -559,7 +422,7 @@ private fun TvQualityOption(
                 painter = painterResource(R.drawable.check),
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(22.dp),
+                modifier = Modifier.size(11.dp),
             )
         }
     }
@@ -645,7 +508,7 @@ private fun TvVideoView(
                     player = exo,
                     // Clear of the transport controls in fullscreen, which is where
                     // the captions would otherwise sit on top of.
-                    bottomPadding = 132.dp,
+                    bottomPadding = 66.dp,
                     // Readable from a sofa. The size setting is a phone setting; this
                     // is the room asking for bigger, without the setting itself
                     // meaning something different on a television than it does in a hand.
@@ -663,11 +526,11 @@ private fun TvVideoView(
             ) {
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     CircularProgressIndicator(
                         color = Color.White,
-                        modifier = Modifier.size(48.dp),
+                        modifier = Modifier.size(24.dp),
                     )
                     Text(
                         text = "Loading video...",
@@ -686,7 +549,7 @@ private fun TvVideoView(
             ) {
                 CircularProgressIndicator(
                     color = Color.White,
-                    modifier = Modifier.size(48.dp),
+                    modifier = Modifier.size(24.dp),
                 )
             }
         }
@@ -721,27 +584,21 @@ fun TvPlayerScreen(
     }
     var duration by remember { mutableStateOf(0L) }
     var currentPosition by remember { mutableStateOf(0L) }
-    var sleepTimerMinutes by remember { mutableStateOf<Int?>(null) }
-    var sleepTimerEndTime by remember { mutableStateOf<Long?>(null) }
-    var sleepTimerMessage by remember { mutableStateOf<String?>(null) }
-    // Keep TV's expanded-lyrics mode independent from mobile and voice-command UI state.
+    var sleepDialog by remember { mutableStateOf(false) }
     val (showLyrics, onShowLyricsChange) = com.auramusic.app.utils.rememberPreference(
-        com.auramusic.app.constants.TvShowLyricsKey,
-        false,
+        com.auramusic.app.constants.TvShowLyricsKey, true,
     )
-    TvBackPanel(fullscreenQueueOpen || videoQualityPanelOpen || subtitlePanelOpen || isFullScreen || showLyrics) {
+    var chosenPanel by remember { mutableStateOf<TvPlayerPanel?>(null) }
+    TvBackPanel(fullscreenQueueOpen || videoQualityPanelOpen || subtitlePanelOpen || isFullScreen) {
         when {
             fullscreenQueueOpen -> fullscreenQueueOpen = false
             videoQualityPanelOpen -> videoQualityPanelOpen = false
             subtitlePanelOpen -> subtitlePanelOpen = false
             isFullScreen -> onFullScreenChange(false)
-            showLyrics -> onShowLyricsChange(false)
-            else -> Unit
         }
     }
-    // On TV, enabling lyrics always means expanded mode. The preference survives
-    // navigation, so returning to the player restores the same expanded view.
-    val lyricsExpanded = showLyrics
+
+    fun effectiveIsPlaying() = playerConnection?.isPlaying?.value == true
 
     // Fullscreen media overlay: the bottom controls fade out after a few idle
     // seconds and any remote key press wakes them again — the wake counter
@@ -752,12 +609,9 @@ fun TvPlayerScreen(
         if (!isFullScreen) return@LaunchedEffect
         controlsVisible = true
         delay(5000)
-        controlsVisible = false
+        if (effectiveIsPlaying()) controlsVisible = false
     }
-    val controlsAlpha by animateFloatAsState(
-        targetValue = if (controlsVisible) 1f else 0f,
-        label = "fullscreenControls",
-    )
+    val controlsAlpha = if (controlsVisible) 1f else 0f
     // Fullscreen transport controls are driven from the remote rather than a pointer,
     // so left/right walks the row itself instead of hoping the focus search picks the
     // right neighbour: the row is the only thing on screen holding focus, and the
@@ -823,6 +677,7 @@ fun TvPlayerScreen(
     val currentSong by effectivePlayerConnection?.currentSong?.collectAsState(null) ?: remember { mutableStateOf(null) }
     val currentMediaMetadata by effectivePlayerConnection?.mediaMetadata?.collectAsState(null) ?: remember { mutableStateOf(null) }
     val isPlaying by effectivePlayerConnection?.isPlaying?.collectAsState(false) ?: remember { mutableStateOf(false) }
+    LaunchedEffect(isPlaying) { if (!isPlaying) { controlsVisible = true; wakeTick++ } }
     val queueWindows by effectivePlayerConnection?.queueWindows?.collectAsState() ?: remember { mutableStateOf(emptyList()) }
     val currentWindowIndex by effectivePlayerConnection?.currentWindowIndex?.collectAsState() ?: remember { mutableStateOf(-1) }
     val videoModeToggleEnabled by com.auramusic.app.utils.rememberPreference(
@@ -850,25 +705,15 @@ fun TvPlayerScreen(
         ?.takeIf { it == currentMediaMetadata?.id }
 
     val videoQueueShuffled = videoUiState.queueOrder != null
+    val audioShuffled by effectivePlayerConnection?.shuffleModeEnabled?.collectAsState() ?: remember { mutableStateOf(false) }
+    val repeatMode by effectivePlayerConnection?.repeatMode?.collectAsState() ?: remember { mutableStateOf(androidx.media3.common.Player.REPEAT_MODE_OFF) }
     // Starting one video from this list replaces it with another, and between the
     // two the list is briefly rebuilt from the new video's own recommendations. The
     // panel fell out of that gap and showed nothing, then came back - so it is given
     // the video that is playing whenever the list cannot answer, and never empties
     // while a video is.
-    val videoQueue = videoUiState.queue.ifEmpty {
-        videoUiState.session?.let { session ->
-            listOf(
-                com.auramusic.app.video.VideoPlaybackManager.RecommendationItem(
-                    videoId = session.videoId,
-                    title = session.title,
-                    channelName = session.channelName,
-                    channelId = session.channelId,
-                    thumbnail = session.videoThumbnail ?: session.channelThumbnail,
-                    durationText = null,
-                ),
-            )
-        }.orEmpty()
-    }
+    val videoQueue = videoUiState.tvQueue()
+    var splitQueueFocused by remember { mutableStateOf(false) }
     // The queue follows what is playing.
     //
     // A queue that does not move is a list to read rather than a place to be: when
@@ -882,23 +727,14 @@ fun TvPlayerScreen(
     val splitQueueListState = rememberLazyListState()
     val fullQueueListState = rememberLazyListState()
     LaunchedEffect(currentWindowIndex, guestVideoActive, currentVideoId) {
-        if (fullscreenQueueOpen) return@LaunchedEffect
+        if (fullscreenQueueOpen || splitQueueFocused) return@LaunchedEffect
         val index = if (guestVideoActive) {
             videoQueue.indexOfFirst { it.videoId == currentVideoId }
         } else {
             currentWindowIndex
         }
         if (index < 0) return@LaunchedEffect
-        // A short distance is a nudge; anything further is a jump, and animating
-        // through a whole queue to reach the end is something to wait for rather
-        // than watch.
-        // Is it on screen already? Glide if so, jump if not - animating through
-        // a whole queue to reach the end is something to wait for, not watch.
-        if (splitQueueListState.layoutInfo.visibleItemsInfo.any { it.index == index }) {
-            splitQueueListState.animateScrollToItem(index)
-        } else {
-            splitQueueListState.scrollToItem(index)
-        }
+        splitQueueListState.scrollToItem((index - 1).coerceAtLeast(0))
     }
 
     // The open panel follows too, but only when the remote is not on it - someone
@@ -963,7 +799,8 @@ fun TvPlayerScreen(
     // Focus requesters for TV navigation
     val playButtonFocus = remember { FocusRequester() }
     val seekBarFocus = remember { FocusRequester() }
-    val queueItemFocus = remember { FocusRequester() }
+    val mediaTabFocus = remember { FocusRequester() }
+    val queueTabFocus = remember { FocusRequester() }
 
     // The slots the remote walks, in the order they sit on screen. The lyrics toggle
     // has nowhere to go while a video owns the picture, so the row closes up around
@@ -1007,15 +844,9 @@ fun TvPlayerScreen(
     // television has one owner of its queue - so a raw seek, which moves through a
     // music queue, has nothing to move to and the button does nothing at all. The
     // video pipeline keeps the list of what comes next and can start it.
-    fun skipNext() {
-        if (guestVideoActive) com.auramusic.app.video.VideoPlaybackManager.playNext()
-        else pc?.seekToNext()
-    }
+    fun skipNext() { pc?.let { TvPlayback.skip(it, forward = true) } }
 
-    fun skipPrevious() {
-        if (guestVideoActive) com.auramusic.app.video.VideoPlaybackManager.playPrevious()
-        else pc?.seekToPrevious()
-    }
+    fun skipPrevious() { pc?.let { TvPlayback.skip(it, forward = false) } }
 
     fun focusTransportSlot(slot: Int) {
         focusedTransport = slot
@@ -1108,6 +939,9 @@ fun TvPlayerScreen(
             // Play/pause is where the remote starts: it is the one control every
             // viewer reaches for first.
             focusTransportSlot(FULLSCREEN_PLAY_SLOT)
+        } else {
+            withFrameNanos { }
+            playButtonFocus.requestFocus()
         }
     }
 
@@ -1136,25 +970,6 @@ fun TvPlayerScreen(
         focusQueue()
     }
 
-    LaunchedEffect(Unit) {
-        // Request focus on play button initially
-        runCatching { playButtonFocus.requestFocus() }
-    }
-
-    LaunchedEffect(sleepTimerActive) {
-        if (!sleepTimerActive) {
-            sleepTimerMinutes = null
-            sleepTimerEndTime = null
-        }
-    }
-
-    LaunchedEffect(sleepTimerMessage) {
-        if (sleepTimerMessage != null) {
-            delay(1800)
-            sleepTimerMessage = null
-        }
-    }
-
     LaunchedEffect(activePlayer) {
         val player = activePlayer ?: return@LaunchedEffect
         while (true) {
@@ -1172,6 +987,13 @@ fun TvPlayerScreen(
     // has player artwork, lyrics and video state.
     val mediaMetadata = currentMediaMetadata
     val currentLyrics = collectedLyrics?.takeIf { it.id == mediaMetadata?.id }
+    val lyrics = currentLyrics?.lyrics?.trim()?.takeIf {
+        it.isNotEmpty() && it != com.auramusic.app.db.entities.LyricsEntity.LYRICS_NOT_FOUND
+    }
+    val panel = tvPlayerPanel(chosenPanel, showVideo || showLyrics, showVideo || lyrics != null)
+    val panelFocus = if (panel == TvPlayerPanel.Queue) queueTabFocus else mediaTabFocus
+    var lyricRetry by remember(mediaMetadata?.id) { mutableStateOf(0) }
+    var lyricFailed by remember(mediaMetadata?.id) { mutableStateOf(false) }
 
     // Keyed on whether a video is already playing as one. Without it the guard below
     // was read once, when the effect started, so a video started while the effect was
@@ -1234,8 +1056,9 @@ fun TvPlayerScreen(
     // bypass the database (so storage doesn't accumulate) and push the
     // result directly into PlayerConnection.tvLyricsFlow.
     val context = LocalContext.current
-    LaunchedEffect(pc, mediaMetadata?.id, showLyrics) {
-        if (!showLyrics || mediaMetadata == null || pc == null) return@LaunchedEffect
+    LaunchedEffect(pc, mediaMetadata?.id, lyricRetry, showVideo) {
+        if (mediaMetadata == null || pc == null || showVideo) return@LaunchedEffect
+        lyricFailed = false
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             try {
                 val entryPoint = dagger.hilt.android.EntryPointAccessors.fromApplication(
@@ -1244,14 +1067,12 @@ fun TvPlayerScreen(
                 )
                 val lyricsHelper = entryPoint.lyricsHelper()
                 val fetched = lyricsHelper.getLyrics(mediaMetadata)
-                pc.updateTvLyrics(mediaMetadata.id, fetched.lyrics, fetched.provider)
+                if (pc.mediaMetadata.value?.id == mediaMetadata.id) {
+                    pc.updateTvLyrics(mediaMetadata.id, fetched.lyrics, fetched.provider)
+                }
             } catch (t: Throwable) {
                 if (t is kotlinx.coroutines.CancellationException) throw t
-                pc.updateTvLyrics(
-                    mediaMetadata.id,
-                    com.auramusic.app.db.entities.LyricsEntity.LYRICS_NOT_FOUND,
-                    "",
-                )
+                lyricFailed = true
             }
         }
     }
@@ -1265,267 +1086,85 @@ fun TvPlayerScreen(
         color = MaterialTheme.colorScheme.background,
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
-            // The backdrop is the song's own canvas - the same one the phone puts
-            // behind its player - and it changes with what is playing, because it is
-            // looked up by title and artist rather than being a fixed picture. Black
-            // under it, so a song with no artwork yet has somewhere to go.
-            //
-            // Only when fullscreen is not drawing its own: a canvas is a playing video,
-            // and two of them would be two decoders for one picture.
             if (!isFullScreen) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(Color.Black),
-                )
                 TvCanvasBackdrop(
-                    backdropTitle = mediaMetadata?.title.orEmpty(),
+                    backdropTitle = mediaMetadata?.title,
                     backdropArtist = mediaMetadata?.artists?.joinToString(", ") { it.name },
                     imageUrl = mediaMetadata?.thumbnailUrl,
-                    // Media is watched against black, not against the page colour.
-                    scrimColor = Color.Black,
                 )
             }
 
-            sleepTimerMessage?.let { message ->
-                Surface(
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .zIndex(1f)
-                        .padding(top = 32.dp),
-                    shape = RoundedCornerShape(28.dp),
-                    color = MaterialTheme.colorScheme.inverseSurface.copy(alpha = 0.95f),
-                    tonalElevation = 8.dp,
-                ) {
-                    Text(
-                        text = message,
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.inverseOnSurface,
-                        modifier = Modifier.padding(horizontal = 28.dp, vertical = 14.dp),
-                    )
-                }
+            if (sleepDialog && serviceSleepTimer != null) {
+                val timerFocus = remember { FocusRequester() }
+                TvDialog(
+                    title = stringResource(R.string.sleep_timer),
+                    message = if (sleepTimerActive) stringResource(R.string.tv_timer_active) else stringResource(R.string.tv_timer_choose),
+                    onDismiss = { sleepDialog = false },
+                    confirmButton = {
+                        if (sleepTimerActive) {
+                            TvPrimaryButton(stringResource(R.string.tv_cancel_timer), focusRequester = timerFocus) {
+                                serviceSleepTimer.clear()
+                                sleepDialog = false
+                            }
+                        }
+                    },
+                    dismissButton = {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            LaunchedEffect(Unit) { timerFocus.requestFocus() }
+                            if (!sleepTimerActive) {
+                                TvPrimaryButton(stringResource(R.string.tv_end_of_track), focusRequester = timerFocus) {
+                                    serviceSleepTimer.start(-1)
+                                    sleepDialog = false
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    listOf(15, 30, 60, 120).forEach { minutes ->
+                                        TvSecondaryButton(stringResource(R.string.tv_timer_minutes, minutes)) {
+                                            serviceSleepTimer.start(minutes)
+                                            sleepDialog = false
+                                        }
+                                    }
+                                }
+                            }
+                            TvSecondaryButton(stringResource(R.string.close)) { sleepDialog = false }
+                        }
+                    },
+                )
             }
 
             if (!isFullScreen) {
-            // Main content: Two-column layout. Some TVs expose less usable
-            // height because of overscan/scaling, so compact the left player
-            // column to keep playback controls visible on every TV.
-            Box(modifier = Modifier.fillMaxSize()) {
-            BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-                val compactHeight = maxHeight < 720.dp
-                val veryCompact = maxHeight < 540.dp
-                val contentPadding = if (veryCompact) 8.dp else if (compactHeight) 16.dp else 24.dp
-                val contentSpacing = if (veryCompact) 8.dp else if (compactHeight) 20.dp else 32.dp
-                val playerVerticalSpacing = if (veryCompact) 4.dp else if (compactHeight) 12.dp else 24.dp
-                val topSpacerHeight = if (veryCompact) 4.dp else if (compactHeight) 16.dp else 48.dp
-                val artworkSize = if (veryCompact) 120.dp else if (compactHeight) 200.dp else 280.dp
-                val controlSpacing = if (veryCompact) 4.dp else if (compactHeight) 8.dp else 16.dp
-                val secondaryTopPadding = if (veryCompact) 2.dp else if (compactHeight) 8.dp else 16.dp
-                val sideControlSize = if (veryCompact) 44.dp else if (compactHeight) 56.dp else 72.dp
-                // The secondary row now holds seven buttons (radio was added), so it is drawn a
-                // little smaller than the transport row to keep the row inside the left column.
-                val secondaryControlSize = sideControlSize * 0.8f
-                val playControlSize = if (veryCompact) 52.dp else if (compactHeight) 68.dp else 80.dp
-
-            Row(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(contentPadding),
-                horizontalArrangement = Arrangement.spacedBy(contentSpacing),
-                verticalAlignment = Alignment.Top,
-            ) {
-                // LEFT SIDE: Player controls (40% width, or 55% on very compact)
-                Column(
-                    modifier = Modifier
-                        .weight(if (veryCompact) 0.55f else 0.4f)
-                        .fillMaxHeight(),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(playerVerticalSpacing),
-                ) {
-                    Spacer(modifier = Modifier.height(topSpacerHeight)) // Space for top bar
-
-                    // Album art / Lyrics / Video container
-                    if (lyricsExpanded && showLyrics) {
-                        // Expanded lyrics mode — lyrics fill the entire left column
-                            val positionProvider = { effectivePlayerConnection?.player?.currentPosition ?: currentPosition }
-                        val lyrics = remember(currentLyrics) { currentLyrics?.lyrics?.trim() }
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .weight(1f)
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.1f)),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            when {
-                                lyrics == null -> {
-                                    CircularProgressIndicator(color = Color.White, modifier = Modifier.size(48.dp))
-                                }
-                                lyrics == com.auramusic.app.db.entities.LyricsEntity.LYRICS_NOT_FOUND -> {
-                                    Text("Lyrics not found", style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.7f), textAlign = TextAlign.Center)
-                                }
-                                else -> {
-                                    androidx.compose.material3.ProvideTextStyle(
-                                        value = MaterialTheme.typography.bodyMedium.copy(fontSize = 20.sp, textAlign = TextAlign.Center, color = Color(0xFFFFFBFE).copy(alpha = 0.98f))
-                                    ) {
-                                        com.auramusic.app.ui.component.Lyrics(
-                                            sliderPositionProvider = positionProvider,
-                                            modifier = Modifier.fillMaxSize().padding(horizontal = 24.dp),
-                                            showLyrics = true,
-                                            disableInteractiveFeatures = true
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    } else {
-                    // Video fills the available left panel; artwork keeps its thumbnail size.
-                    Box(
-                        modifier = (if (showVideo) {
-                            Modifier.fillMaxWidth().weight(1f)
-                        } else {
-                            Modifier.size(artworkSize)
-                        })
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.1f)),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        val isVideoBuffering = showVideo &&
-                            playbackState == androidx.media3.common.Player.STATE_BUFFERING
-
-                        if (showVideo) {
-                            TvVideoView(
-                                activePlayer = activePlayer,
-                                isVideoSwitching = isVideoSwitching,
-                                isBuffering = isVideoBuffering,
-                                videoId = captionVideoId,
-                                modifier = Modifier.fillMaxSize(),
-                            )
-                        } else if (showLyrics) {
-                            // Show lyrics behind thumbnail when enabled
-                            val positionProvider = { effectivePlayerConnection?.player?.currentPosition ?: currentPosition }
-
-                            val lyrics = remember(currentLyrics) { currentLyrics?.lyrics?.trim() }
-
-                            when {
-                                lyrics == null -> {
-                                    CircularProgressIndicator(
-                                        color = Color.White,
-                                        modifier = Modifier.size(48.dp)
-                                    )
-                                }
-                                lyrics == com.auramusic.app.db.entities.LyricsEntity.LYRICS_NOT_FOUND -> {
-                                    Text(
-                                        text = "Lyrics not found",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = Color.White.copy(alpha = 0.7f),
-                                        textAlign = TextAlign.Center
-                                    )
-                                }
-                                else -> {
-                                    androidx.compose.material3.ProvideTextStyle(
-                                        value = MaterialTheme.typography.bodyMedium.copy(
-                                            fontSize = 18.sp,
-                                            textAlign = TextAlign.Center,
-                                            color = Color(0xFFFFFBFE).copy(alpha = 0.98f) // Brighter white with high alpha
-                                        )
-                                    ) {
-                                        com.auramusic.app.ui.component.Lyrics(
-                                            sliderPositionProvider = positionProvider,
-                                            modifier = Modifier
-                                                .fillMaxSize()
-                                                .padding(horizontal = 16.dp),
-                                            showLyrics = true,
-                                            disableInteractiveFeatures = true
-                                        )
-                                    }
-                                }
-                            }
-                        } else {
-                            // Show album art when lyrics are disabled
-                            mediaMetadata?.let { metadata ->
-                                AsyncImage(
-                                    model = metadata.thumbnailUrl,
-                                    contentDescription = metadata.title,
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.fillMaxSize(),
-                                )
-                            }
-                            // Subtle visualizer overlay at the bottom of album art
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(32.dp)
-                                    .align(Alignment.BottomCenter)
-                            ) {
-                                TvAudioVisualizer(
-                                    isPlaying = isPlaying,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(32.dp)
-                                        .padding(horizontal = 24.dp),
-                                    barCount = 20,
-                                    barColor = Color.White.copy(alpha = 0.6f),
-                                )
-                            }
-                        }
-                    }
-                    } // end else (normal mode)
-
-                    // Song info
+            val window = LocalWindowInfo.current.containerSize
+            val density = LocalDensity.current
+            val displayWidth = with(density) { window.width.toDp() }
+            val displayHeight = with(density) { window.height.toDp() }
+            Box(Modifier.fillMaxSize().padding(horizontal = TvSpacing.safeHorizontal, vertical = TvSpacing.safeVertical)) {
+                val leftWidth = ((displayWidth - TvSpacing.safeHorizontal * 2) * 0.31f).coerceAtMost(264.dp)
+                val artworkSize = minOf(leftWidth, (displayHeight - 240.dp).coerceAtLeast(70.dp))
+                val sideControlSize = (leftWidth / 6).coerceAtMost(36.dp)
+                val secondaryControlSize = (leftWidth / 7.8f).coerceAtMost(33.dp)
+                val controlSpacing = 3.dp
+                val playControlSize = sideControlSize + 6.dp
+                Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(36.dp)) {
                     Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        Modifier.width(leftWidth).fillMaxHeight().verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                    Text(
-                        text = mediaMetadata?.title ?: "No song playing",
-                        style = MaterialTheme.typography.headlineMedium.copy(
-                            fontWeight = FontWeight.Bold
-                        ),
-                        color = Color.White,
-                        textAlign = TextAlign.Center,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.basicMarquee(
-                            iterations = 1,
-                            initialDelayMillis = 3000,
-                            velocity = 30.dp
-                        )
-                    )
-                        if (mediaMetadata?.explicit == true) {
-                            Icon(
-                                painter = painterResource(com.auramusic.app.R.drawable.explicit),
-                                contentDescription = "Explicit",
-                                modifier = Modifier.size(22.dp),
-                                tint = Color.White.copy(alpha = 0.8f),
-                            )
-                        }
-                    }
-
+                        TvCover(mediaMetadata?.thumbnailUrl, Modifier.size(artworkSize))
                         Text(
-                            text = mediaMetadata?.artists?.joinToString(", ") { it.name }.orEmpty(),
-                            style = MaterialTheme.typography.titleMedium,
-                            color = Color.White.copy(alpha = 0.8f),
-                            textAlign = TextAlign.Center,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.basicMarquee(
-                                iterations = 1,
-                                initialDelayMillis = 3000,
-                                velocity = 30.dp
-                            )
+                            mediaMetadata?.title ?: stringResource(R.string.no_song_playing),
+                            style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold,
+                            maxLines = 3, overflow = TextOverflow.Ellipsis,
                         )
-                    }
+                        Text(
+                            mediaMetadata?.artists?.joinToString(", ") { it.name }.orEmpty(),
+                            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        )
 
                     // Progress bar and time
                     Column(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         TvSeekBar(
                             progress = progress,
@@ -1554,6 +1193,7 @@ fun TvPlayerScreen(
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(controlSpacing),
                         verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.focusProperties { up = panelFocus }.focusGroup(),
                     ) {
                         TvPlayerControlButton(
                             onClick = { skipPrevious() },
@@ -1575,7 +1215,7 @@ fun TvPlayerScreen(
                             contentDescription = if (isPlaying) "Pause" else "Play",
                             size = playControlSize,
                             focusRequester = playButtonFocus,
-                            modifier = Modifier.focusProperties { up = seekBarFocus },
+                            modifier = Modifier.focusProperties { up = panelFocus },
                         )
 
                         TvPlayerControlButton(
@@ -1590,6 +1230,7 @@ fun TvPlayerScreen(
                             icon = Icons.Filled.SkipNext,
                             contentDescription = "Next song",
                             size = sideControlSize,
+                            modifier = Modifier.focusProperties { right = panelFocus },
                         )
                     }
 
@@ -1597,7 +1238,7 @@ fun TvPlayerScreen(
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(controlSpacing),
                         verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(top = secondaryTopPadding)
+                        modifier = Modifier.focusProperties { up = panelFocus }.focusGroup()
                     ) {
                         TvPlayerControlButton(
                             onClick = {
@@ -1618,11 +1259,11 @@ fun TvPlayerScreen(
                                 }
                             },
                             icon = Icons.Filled.Shuffle,
-                            contentDescription = "Shuffle",
+                            contentDescription = stringResource(if (if (guestVideoActive) videoQueueShuffled else audioShuffled) R.string.action_shuffle_on else R.string.action_shuffle_off),
                             tint = if (guestVideoActive) {
                                 if (videoQueueShuffled) MaterialTheme.colorScheme.primary
                                 else Color.White.copy(alpha = 0.7f)
-                            } else if (pc?.shuffleModeEnabled?.value == true) {
+                            } else if (audioShuffled) {
                                 MaterialTheme.colorScheme.primary
                             } else {
                                 Color.White.copy(alpha = 0.7f)
@@ -1642,12 +1283,16 @@ fun TvPlayerScreen(
                                     player.repeatMode = newMode
                                 }
                             },
-                            icon = when (pc?.repeatMode?.value) {
+                            icon = when (repeatMode) {
                                 androidx.media3.common.Player.REPEAT_MODE_ONE -> Icons.Filled.RepeatOne
                                 else -> Icons.Filled.Repeat
                             },
-                            contentDescription = "Repeat",
-                            tint = if (pc?.repeatMode?.value != androidx.media3.common.Player.REPEAT_MODE_OFF)
+                            contentDescription = stringResource(when (repeatMode) {
+                                androidx.media3.common.Player.REPEAT_MODE_ONE -> R.string.repeat_mode_one
+                                androidx.media3.common.Player.REPEAT_MODE_ALL -> R.string.repeat_mode_all
+                                else -> R.string.repeat_mode_off
+                            }),
+                            tint = if (repeatMode != androidx.media3.common.Player.REPEAT_MODE_OFF)
                                 MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.7f),
                             size = secondaryControlSize,
                         )
@@ -1678,52 +1323,23 @@ fun TvPlayerScreen(
                         )
 
                         TvPlayerControlButton(
-                            onClick = {
-                                val currentMinutes = sleepTimerMinutes
-                                val newMinutes = when (currentMinutes) {
-                                    null -> 15
-                                    15 -> 30
-                                    30 -> 60
-                                    60 -> 120
-                                    else -> null
-                                }
-
-                                if (newMinutes != null) {
-                                    sleepTimerEndTime = System.currentTimeMillis() + (newMinutes * 60 * 1000L)
-                                    sleepTimerMinutes = newMinutes
-                                    pc?.service?.sleepTimer?.start(newMinutes)
-                                    sleepTimerMessage = "Sleep timer: $newMinutes minutes"
-                                } else {
-                                    sleepTimerEndTime = null
-                                    sleepTimerMinutes = null
-                                    pc?.service?.sleepTimer?.clear()
-                                    sleepTimerMessage = "Sleep timer off"
-                                }
-                            },
+                            onClick = { sleepDialog = true },
                             painter = painterResource(R.drawable.bedtime),
-                            contentDescription = if (sleepTimerActive) "Cancel sleep timer" else "Set sleep timer",
-                            tint = if (sleepTimerActive) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.7f),
+                            contentDescription = stringResource(R.string.sleep_timer),
+                            tint = if (sleepTimerActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                             size = secondaryControlSize,
                         )
 
-                        TvPlayerControlButton(
-                            onClick = {
-                                onShowLyricsChange(!showLyrics)
-                            },
-                            icon = Icons.Filled.Lyrics,
-                            contentDescription = if (showLyrics) "Show album artwork" else "Show expanded lyrics",
-                            tint = if (showLyrics) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.7f),
-                            size = secondaryControlSize,
-                        )
-
-                        // The same resolution choice as fullscreen, in the split view too: a soft
-                        // video is a problem whether or not it is filling the screen,
-                        // and the control belongs beside the picture it changes.
-                        TvPlayerControlButton(
+                        if (showVideo) TvPlayerControlButton(
                             onClick = { videoQualityPanelOpen = true },
                             icon = Icons.Filled.HighQuality,
-                            contentDescription = "Video quality",
-                            tint = MaterialTheme.colorScheme.primary,
+                            contentDescription = stringResource(R.string.video_quality),
+                            size = secondaryControlSize,
+                        )
+                        TvPlayerControlButton(
+                            onClick = { onFullScreenChange(true) },
+                            painter = painterResource(R.drawable.fullscreen),
+                            contentDescription = stringResource(R.string.tv_enter_fullscreen),
                             size = secondaryControlSize,
                         )
 
@@ -1738,107 +1354,73 @@ fun TvPlayerScreen(
                     }
                 }
 
-                // RIGHT SIDE: Queue (60% width) - always visible
-                Column(
-                    modifier = Modifier
-                        .weight(0.6f)
-                        .fillMaxHeight(),
-                ) {
-                    Text(
-                        text = "Now Playing",
-                        style = MaterialTheme.typography.titleLarge.copy(
-                            fontWeight = FontWeight.Bold
-                        ),
-                        color = Color.White,
-                        modifier = Modifier.padding(bottom = 16.dp)
-                    )
-
-                    LazyColumn(
-                        state = splitQueueListState,
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(vertical = 8.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        if (guestVideoActive) {
-                            // While a video plays, the playlist holds that video and
-                            // nothing else, so the player's own windows would show a
-                            // list of one. What follows it is real and lives with the
-                            // videos, and that is what the remote should be walking.
-                            items(
-                                count = videoQueue.size,
-                                key = { index -> "video_${videoQueue[index].videoId}" },
-                            ) { index ->
-                                val upcoming = videoQueue[index]
-                                TvVideoQueueItem(
-                                    item = upcoming,
-                                    isCurrent = upcoming.videoId == currentVideoId,
-                                    onClick = {
-                                        com.auramusic.app.video.VideoPlaybackManager.playFromQueue(upcoming)
-                                    },
-                                    modifier = Modifier.fillMaxWidth(),
-                                )
+                    Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            TvTab(
+                                stringResource(if (showVideo) R.string.tv_video else R.string.lyrics),
+                                selected = panel == TvPlayerPanel.Media,
+                                modifier = Modifier.focusRequester(mediaTabFocus).focusProperties { left = seekBarFocus },
+                            ) {
+                                chosenPanel = TvPlayerPanel.Media
+                                if (!showVideo) onShowLyricsChange(true)
                             }
-                        } else {
-                            items(
-                                count = queueWindows.size,
-                                key = { index -> "${queueWindows.getOrNull(index)?.mediaItem?.mediaId ?: "unknown"}_$index" }
-                            ) { index ->
-                                val window = queueWindows.getOrNull(index)
-                                val isCurrentSong = index == currentWindowIndex
-
-                                if (window != null) {
-                                    TvQueueItem(
-                                        window = window,
-                                        isCurrentSong = isCurrentSong,
-                                        onClick = {
-                                            activePlayer?.seekToTvQueueWindow(window.uid)
-                                        },
-                                        modifier = Modifier.fillMaxWidth(),
-                                    )
-                                }
+                            TvTab(stringResource(R.string.queue), panel == TvPlayerPanel.Queue, Modifier.focusRequester(queueTabFocus)) {
+                                chosenPanel = TvPlayerPanel.Queue
+                                if (!showVideo) onShowLyricsChange(false)
+                            }
+                            if (!showVideo && lyrics == null) {
+                                Text(
+                                    stringResource(if (currentLyrics == null && !lyricFailed) R.string.tv_loading else R.string.lyrics_not_found),
+                                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                if (lyricFailed) TvSecondaryButton(stringResource(R.string.retry)) { lyricRetry++ }
                             }
                         }
-
-                        if (queueWindows.isEmpty() && !guestVideoActive) {
-                            item {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(32.dp),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Text(
-                                        text = "Queue is empty",
-                                        style = MaterialTheme.typography.bodyLarge,
-                                        color = Color.White.copy(alpha = 0.6f),
-                                        textAlign = TextAlign.Center,
-                                    )
+                        when {
+                            panel == TvPlayerPanel.Media && showVideo -> TvVideoView(
+                                activePlayer = activePlayer, isVideoSwitching = isVideoSwitching,
+                                isBuffering = playbackState == androidx.media3.common.Player.STATE_BUFFERING,
+                                videoId = captionVideoId, modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f),
+                            )
+                            panel == TvPlayerPanel.Media && lyrics != null -> TvLyrics(
+                                lyrics, currentPosition, Modifier.fillMaxSize(), tabsFocus = mediaTabFocus,
+                            )
+                            else -> LazyColumn(
+                                Modifier.onFocusChanged { splitQueueFocused = it.hasFocus }.focusGroup(),
+                                state = splitQueueListState, verticalArrangement = Arrangement.spacedBy(3.dp),
+                            ) {
+                                if (guestVideoActive) {
+                                    items(count = videoQueue.size, key = { videoQueue[it].videoId }) { index ->
+                                        val item = videoQueue[index]
+                                        val current = item.videoId == currentVideoId
+                                        TvVideoQueueItem(item, current, onClick = {
+                                            if (current) pc?.togglePlayPause()
+                                            else com.auramusic.app.video.VideoPlaybackManager.playFromQueue(item)
+                                        }, modifier = Modifier.focusProperties {
+                                            left = playButtonFocus
+                                            if (index == 0) up = queueTabFocus
+                                        })
+                                    }
+                                } else {
+                                    items(count = queueWindows.size) { index ->
+                                        val current = index == currentWindowIndex
+                                        val window = queueWindows[index]
+                                        TvQueueItem(window, current, onClick = {
+                                            if (current) pc?.togglePlayPause()
+                                            else activePlayer?.seekToTvQueueWindow(window.uid)
+                                        }, modifier = Modifier.focusProperties {
+                                            left = playButtonFocus
+                                            if (index == 0) up = queueTabFocus
+                                        })
+                                    }
+                                }
+                                if (queueWindows.isEmpty() && videoQueue.isEmpty()) item {
+                                    Text(stringResource(R.string.no_song_playing), style = MaterialTheme.typography.bodyMedium)
                                 }
                             }
                         }
                     }
                 }
-            }
-
-            // The way out to fullscreen is a fixed button rather than one more row of
-            // controls, because that row is exactly what a full-height video or a
-            // column of lyrics pushes off the bottom of a short screen: it was
-            // reachable with artwork, and unreachable exactly when it was wanted.
-            // Pinned to the corner under the app bar, and on the player side of the
-            // split rather than over the queue, so it works the same for video, for
-            // lyrics and for artwork without covering what is queued.
-            TvPlayerControlButton(
-                onClick = { onFullScreenChange(true) },
-                painter = painterResource(R.drawable.fullscreen),
-                contentDescription = "Enter fullscreen",
-                size = if (compactHeight) 56.dp else 68.dp,
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .padding(top = if (compactHeight) 84.dp else 104.dp, start = 24.dp),
-            )
-
-            // Back button removed from here — now in the top bar
-            }
             }
             }
 
@@ -1849,16 +1431,16 @@ fun TvPlayerScreen(
                     modifier = Modifier
                         .align(Alignment.TopCenter)
                         .zIndex(6f)
-                        .padding(top = 24.dp),
-                    shape = RoundedCornerShape(24.dp),
+                        .padding(top = 12.dp),
+                    shape = RoundedCornerShape(12.dp),
                     color = MaterialTheme.colorScheme.inverseSurface.copy(alpha = 0.95f),
-                    tonalElevation = 8.dp,
+                    tonalElevation = 4.dp,
                 ) {
                     Text(
                         text = message,
                         style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.inverseOnSurface,
-                        modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp),
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                     )
                 }
             }
@@ -1872,10 +1454,15 @@ fun TvPlayerScreen(
                     modifier = Modifier
                         .fillMaxSize()
                         .zIndex(3f)
-                        .background(if (isFullScreen) Color.Black else Color.Transparent)
+                        .background(if (showVideo) Color.Black else MaterialTheme.colorScheme.background)
                         .onPreviewKeyEvent { event ->
                             if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                            val wasHidden = !controlsVisible
                             wakeTick++
+                            if (wasHidden) {
+                                controlsVisible = true
+                                return@onPreviewKeyEvent true
+                            }
                             if (fullscreenSeekFocused) return@onPreviewKeyEvent false
                             // Left/right walk the transport row by hand. The row is the
                             // only thing on the screen that holds focus, so leaving it to
@@ -1945,70 +1532,14 @@ fun TvPlayerScreen(
                             modifier = Modifier.fillMaxSize(),
                         )
 
-                        showLyrics -> {
-                            val positionProvider = { effectivePlayerConnection?.player?.currentPosition ?: currentPosition }
-                            val lyrics = remember(currentLyrics) { currentLyrics?.lyrics?.trim() }
-                            Box(
-                                modifier = Modifier.fillMaxSize(),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                // Words are read against a picture that is moving and
-                                // can be any colour at any moment, so the area they sit
-                                // in is darkened on its own account rather than trusting
-                                // the backdrop's scrim to be enough. Darkest in the middle
-                                // where the text is, lighter at the edges so the canvas is
-                                // still visible behind it.
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .background(
-                                            Brush.radialGradient(
-                                                colors = listOf(
-                                                    Color.Black.copy(alpha = 0.82f),
-                                                    Color.Black.copy(alpha = 0.5f),
-                                                ),
-                                                radius = 1400f,
-                                            ),
-                                        ),
-                                )
-                                when {
-                                    lyrics == null -> {
-                                        CircularProgressIndicator(
-                                            color = Color.White,
-                                            modifier = Modifier.size(48.dp),
-                                        )
-                                    }
-
-                                    lyrics == com.auramusic.app.db.entities.LyricsEntity.LYRICS_NOT_FOUND -> {
-                                        Text(
-                                            text = "Lyrics not found",
-                                            style = MaterialTheme.typography.bodyLarge,
-                                            color = Color.White.copy(alpha = 0.7f),
-                                            textAlign = TextAlign.Center,
-                                        )
-                                    }
-
-                                    else -> {
-                                        androidx.compose.material3.ProvideTextStyle(
-                                            value = MaterialTheme.typography.bodyLarge.copy(
-                                                fontSize = 26.sp,
-                                                textAlign = TextAlign.Center,
-                                                color = Color(0xFFFFFBFE).copy(alpha = 0.98f),
-                                            ),
-                                        ) {
-                                            com.auramusic.app.ui.component.Lyrics(
-                                                sliderPositionProvider = positionProvider,
-                                                modifier = Modifier
-                                                    .fillMaxSize()
-                                                    .padding(horizontal = 64.dp, vertical = 96.dp),
-                                                showLyrics = true,
-                                                disableInteractiveFeatures = true,
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
+                        lyrics != null && showLyrics -> TvLyrics(
+                            lyrics, currentPosition,
+                            Modifier.fillMaxSize().padding(
+                                start = 100.dp, end = 48.dp, top = 44.dp,
+                                bottom = if (controlsVisible) 148.dp else 36.dp,
+                            ),
+                            full = true,
+                        )
 
                         // No artwork drawn here on purpose. The backdrop already shows
                         // the cover and fades the canvas in over it, so drawing the
@@ -2022,7 +1553,7 @@ fun TvPlayerScreen(
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
                             .fillMaxWidth()
-                            .height(300.dp)
+                            .height(150.dp)
                             .background(
                                 Brush.verticalGradient(
                                     colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.85f)),
@@ -2039,7 +1570,7 @@ fun TvPlayerScreen(
                             // pressable while it is open.
                             .zIndex(6f)
                             .graphicsLayer { alpha = controlsAlpha }
-                            .padding(horizontal = 48.dp, vertical = 24.dp),
+                            .padding(horizontal = 24.dp, vertical = 12.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         Text(
@@ -2056,7 +1587,7 @@ fun TvPlayerScreen(
                                 .basicMarquee(
                                     iterations = 1,
                                     initialDelayMillis = 3000,
-                                    velocity = 30.dp,
+                                    velocity = 15.dp,
                                 ),
                         )
                         Text(
@@ -2071,10 +1602,10 @@ fun TvPlayerScreen(
                                 .basicMarquee(
                                     iterations = 1,
                                     initialDelayMillis = 3000,
-                                    velocity = 30.dp,
+                                    velocity = 15.dp,
                                 ),
                         )
-                        Spacer(modifier = Modifier.height(12.dp))
+                        Spacer(modifier = Modifier.height(6.dp))
                         TvSeekBar(
                             progress = progress,
                             onSeek = seekWithinItem,
@@ -2097,9 +1628,9 @@ fun TvPlayerScreen(
                                 color = Color.White.copy(alpha = 0.8f),
                             )
                         }
-                        Spacer(modifier = Modifier.height(8.dp))
+                        Spacer(modifier = Modifier.height(4.dp))
                         Row(
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             TvPlayerControlButton(
@@ -2126,7 +1657,7 @@ fun TvPlayerScreen(
                                 onClick = { pc?.togglePlayPause() },
                                 icon = if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
                                 contentDescription = if (isPlaying) "Pause" else "Play",
-                                size = 88.dp,
+                                size = 44.dp,
                                 focusRequester = transportFocus[FULLSCREEN_PLAY_SLOT],
                                 modifier = Modifier.focusProperties { up = seekBarFocus },
                                 onFocused = {
@@ -2167,7 +1698,7 @@ fun TvPlayerScreen(
                                     },
                                 )
                             }
-                            Spacer(modifier = Modifier.width(16.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
                             // Kebab: opens and closes the queue over the media. Everything
                             // the queue offers stays reachable behind it - closing it puts
                             // the remote back on this button rather than at the far end of
@@ -2262,10 +1793,10 @@ fun TvPlayerScreen(
                             modifier = Modifier
                                 .align(Alignment.CenterEnd)
                                 .fillMaxHeight()
-                                .width(460.dp)
+                                .width(230.dp)
                                 .zIndex(4f),
                             color = MaterialTheme.colorScheme.surface.copy(alpha = 0.97f),
-                            tonalElevation = 6.dp,
+                            tonalElevation = 3.dp,
                         ) {
                             Column(modifier = Modifier.fillMaxSize()) {
                                 Row(
@@ -2273,7 +1804,7 @@ fun TvPlayerScreen(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .background(MaterialTheme.colorScheme.surfaceContainerHighest)
-                                        .padding(start = 20.dp, end = 12.dp, top = 14.dp, bottom = 14.dp),
+                                        .padding(start = 10.dp, end = 6.dp, top = 7.dp, bottom = 7.dp),
                                 ) {
                                     Text(
                                         text = "Queue",
@@ -2287,7 +1818,7 @@ fun TvPlayerScreen(
                                         style = MaterialTheme.typography.bodyMedium,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
-                                    Spacer(modifier = Modifier.width(12.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
                                     TvPlayerControlButton(
                                         onClick = {
                                             fullscreenQueueOpen = false
@@ -2295,7 +1826,7 @@ fun TvPlayerScreen(
                                         },
                                         icon = Icons.Filled.Close,
                                         contentDescription = "Close queue",
-                                        size = 48.dp,
+                                        size = 24.dp,
                                         tint = MaterialTheme.colorScheme.onSurface,
                                         focusRequester = queueCloseFocus,
                                         onFocused = {
@@ -2308,8 +1839,8 @@ fun TvPlayerScreen(
                                 LazyColumn(
                                     state = fullQueueListState,
                                     modifier = Modifier.fillMaxSize(),
-                                    contentPadding = PaddingValues(vertical = 12.dp),
-                                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                                    contentPadding = PaddingValues(vertical = 6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(5.dp),
                                 ) {
                                     if (guestVideoActive) {
                                         items(
@@ -2332,7 +1863,7 @@ fun TvPlayerScreen(
                                                 },
                                                 modifier = Modifier
                                                     .fillMaxWidth()
-                                                    .padding(horizontal = 12.dp),
+                                                    .padding(horizontal = 6.dp),
                                             )
                                         }
                                     } else {
@@ -2360,7 +1891,7 @@ fun TvPlayerScreen(
                                                     },
                                                     modifier = Modifier
                                                         .fillMaxWidth()
-                                                        .padding(horizontal = 12.dp),
+                                                        .padding(horizontal = 6.dp),
                                                 )
                                             }
                                         }
@@ -2371,7 +1902,7 @@ fun TvPlayerScreen(
                                             Box(
                                                 modifier = Modifier
                                                     .fillMaxWidth()
-                                                    .padding(32.dp),
+                                                    .padding(16.dp),
                                                 contentAlignment = Alignment.Center,
                                             ) {
                                                 Text(
@@ -2397,10 +1928,10 @@ fun TvPlayerScreen(
                     modifier = Modifier
                         .align(Alignment.CenterEnd)
                         .fillMaxHeight()
-                        .width(420.dp)
+                        .width(210.dp)
                         .zIndex(7f),
                     color = MaterialTheme.colorScheme.surface.copy(alpha = 0.97f),
-                    tonalElevation = 6.dp,
+                    tonalElevation = 3.dp,
                 ) {
                     Column(modifier = Modifier.fillMaxSize()) {
                         Row(
@@ -2408,7 +1939,7 @@ fun TvPlayerScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .background(MaterialTheme.colorScheme.surfaceContainerHighest)
-                                .padding(start = 20.dp, end = 12.dp, top = 14.dp, bottom = 14.dp),
+                                .padding(start = 10.dp, end = 6.dp, top = 7.dp, bottom = 7.dp),
                         ) {
                             Text(
                                 text = "Subtitles",
@@ -2424,7 +1955,7 @@ fun TvPlayerScreen(
                                 },
                                 icon = Icons.Filled.Close,
                                 contentDescription = "Close subtitles",
-                                size = 48.dp,
+                                size = 24.dp,
                                 tint = MaterialTheme.colorScheme.onSurface,
                                 focusRequester = subtitleCloseFocus,
                                 onFocused = { wakeControls() },
@@ -2438,8 +1969,8 @@ fun TvPlayerScreen(
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 12.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                                .padding(horizontal = 6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
                             TvSubtitleOption(
                                 label = "Captions on",
@@ -2478,10 +2009,10 @@ fun TvPlayerScreen(
                     modifier = Modifier
                         .align(Alignment.CenterEnd)
                         .fillMaxHeight()
-                        .width(420.dp)
+                        .width(210.dp)
                         .zIndex(5f),
                     color = MaterialTheme.colorScheme.surface.copy(alpha = 0.97f),
-                    tonalElevation = 6.dp,
+                    tonalElevation = 3.dp,
                 ) {
                     Column(modifier = Modifier.fillMaxSize()) {
                         Row(
@@ -2489,7 +2020,7 @@ fun TvPlayerScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .background(MaterialTheme.colorScheme.surfaceContainerHighest)
-                                .padding(start = 20.dp, end = 12.dp, top = 14.dp, bottom = 14.dp),
+                                .padding(start = 10.dp, end = 6.dp, top = 7.dp, bottom = 7.dp),
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
@@ -2511,7 +2042,7 @@ fun TvPlayerScreen(
                                 },
                                 icon = Icons.Filled.Close,
                                 contentDescription = "Close quality",
-                                size = 48.dp,
+                                size = 24.dp,
                                 tint = MaterialTheme.colorScheme.onSurface,
                                 focusRequester = qualityCloseFocus,
                                 onFocused = { wakeControls() },
@@ -2520,8 +2051,8 @@ fun TvPlayerScreen(
 
                         LazyColumn(
                             modifier = Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(vertical = 12.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            contentPadding = PaddingValues(vertical = 6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
                             items(
                                 count = QUALITY_OPTIONS.size,
@@ -2538,7 +2069,7 @@ fun TvPlayerScreen(
                                     onFocused = { wakeControls() },
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(horizontal = 12.dp),
+                                        .padding(horizontal = 6.dp),
                                 )
                             }
                         }

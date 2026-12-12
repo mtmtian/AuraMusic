@@ -47,7 +47,7 @@ class TvNavigator(private val stack: MutableState<List<TvDestination>>) {
     internal var closePanel by mutableStateOf<(() -> Unit)?>(null)
 
     fun navigate(destination: TvDestination) {
-        stack.value = stack.value + destination
+        if (current != destination) stack.value = stack.value + destination
     }
 
     fun selectTopLevel(destination: TvDestination) {

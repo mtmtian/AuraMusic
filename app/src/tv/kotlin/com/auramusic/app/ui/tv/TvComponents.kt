@@ -13,6 +13,14 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material3.Icon
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
+import coil3.compose.AsyncImage
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -80,6 +88,121 @@ import kotlin.math.sin
 import kotlin.random.Random
 import com.auramusic.app.R
 
+@Composable
+internal fun TvCover(
+    url: String?,
+    modifier: Modifier = Modifier,
+    shape: androidx.compose.ui.graphics.Shape = RoundedCornerShape(4.dp),
+    description: String? = null,
+) {
+    Box(
+        modifier.clip(shape).background(MaterialTheme.colorScheme.surfaceVariant),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (url.isNullOrBlank()) {
+            Icon(Icons.Filled.MusicNote, description, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        } else {
+            AsyncImage(url, description, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        }
+    }
+}
+
+@Composable
+internal fun TvMediaTile(
+    title: String,
+    subtitle: String,
+    thumbnail: String?,
+    modifier: Modifier = Modifier,
+    ratio: Float = 1f,
+    round: Boolean = false,
+    current: Boolean = false,
+    onFocused: () -> Unit = {},
+    onClick: () -> Unit,
+) {
+    var focused by remember { mutableStateOf(false) }
+    val shape = if (round) androidx.compose.foundation.shape.CircleShape else RoundedCornerShape(4.dp)
+    Column(
+        modifier.width(136.dp * ratio)
+            .onFocusChanged {
+                focused = it.isFocused
+                if (it.isFocused) onFocused()
+            }
+            .clickable(onClick = onClick),
+    ) {
+        Box(
+            Modifier.fillMaxWidth().height(136.dp)
+                .tvFocusBorder(focused, shape).padding(3.dp),
+        ) {
+            TvCover(thumbnail, Modifier.fillMaxSize(), shape)
+            if (current) {
+                Icon(
+                    Icons.Filled.GraphicEq, stringResource(R.string.now_playing),
+                    modifier = Modifier.align(Alignment.BottomStart).background(TvFocusInk).padding(3.dp).size(18.dp),
+                    tint = Color(0xFF3FE3CB),
+                )
+            }
+        }
+        Text(
+            title, Modifier.padding(start = 3.dp, top = 3.dp, end = 3.dp),
+            color = if (current) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onBackground,
+            style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        )
+        if (subtitle.isNotBlank()) {
+            Text(
+                subtitle, Modifier.padding(horizontal = 3.dp),
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
+internal fun TvTrackRow(
+    title: String,
+    subtitle: String,
+    artwork: String?,
+    duration: String?,
+    current: Boolean,
+    modifier: Modifier = Modifier,
+    index: Int? = null,
+    explicit: Boolean = false,
+    onClick: () -> Unit,
+) {
+    var focused by remember { mutableStateOf(false) }
+    val secondary = if (focused) Color(0xFF44546A) else MaterialTheme.colorScheme.onSurfaceVariant
+    val foreground = when {
+        current && focused -> Color(0xFF006A5C)
+        current -> MaterialTheme.colorScheme.primary
+        focused -> TvFocusInk
+        else -> MaterialTheme.colorScheme.onSurface
+    }
+    Row(
+        modifier.fillMaxWidth().heightIn(min = 44.dp)
+            .onFocusChanged { focused = it.isFocused }
+            .clip(RoundedCornerShape(6.dp))
+            .background(if (focused) TvFocusFill else Color.Transparent)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (index == null) TvCover(artwork, Modifier.size(36.dp))
+        if (current) Icon(
+            Icons.Filled.GraphicEq, stringResource(R.string.now_playing),
+            modifier = Modifier.size(18.dp), tint = foreground,
+        ) else if (index != null) Text(
+            index.toString(), Modifier.width(18.dp), color = secondary, style = MaterialTheme.typography.bodySmall,
+        )
+        Column(Modifier.weight(1f)) {
+            Text(title, color = foreground, style = MaterialTheme.typography.bodyMedium, maxLines = if (focused) 2 else 1, overflow = TextOverflow.Ellipsis)
+            Text(subtitle, color = secondary, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        if (explicit) Icon(painterResource(R.drawable.explicit), "Explicit", Modifier.size(14.dp), tint = secondary)
+        if (duration != null) Text(duration, color = secondary, style = MaterialTheme.typography.bodySmall)
+    }
+}
+
 /**
  * Standard TV-styled "primary" button. Adds a focus border + scale so the
  * remote always shows a clear focus indicator.
@@ -92,12 +215,15 @@ fun TvPrimaryButton(
     onClick: () -> Unit,
 ) {
     var isFocused by remember { mutableStateOf(false) }
-    val shape = RoundedCornerShape(12.dp)
+    val shape = RoundedCornerShape(6.dp)
 
     Button(
         onClick = onClick,
-        contentPadding = PaddingValues(horizontal = 24.dp, vertical = 12.dp),
-        colors = ButtonDefaults.buttonColors(),
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = if (isFocused) TvFocusFill else MaterialTheme.colorScheme.surfaceVariant,
+            contentColor = if (isFocused) TvFocusInk else MaterialTheme.colorScheme.onSurface,
+        ),
         shape = shape,
         modifier = modifier
             .heightIn(min = TvSpacing.controlHeight)
@@ -119,24 +245,27 @@ fun TvSecondaryButton(
     onClick: () -> Unit,
 ) {
     var isFocused by remember { mutableStateOf(false) }
-    val shape = RoundedCornerShape(12.dp)
+    val shape = RoundedCornerShape(6.dp)
 
     OutlinedButton(
         onClick = onClick,
-        contentPadding = PaddingValues(horizontal = 24.dp, vertical = 12.dp),
+        colors = ButtonDefaults.outlinedButtonColors(
+            containerColor = if (isFocused) TvFocusFill else Color.Transparent,
+        ),
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
         shape = shape,
         modifier = modifier
             .heightIn(min = TvSpacing.controlHeight)
             .onFocusChanged { isFocused = it.isFocused }
             .tvFocusBorder(isFocused, shape),
     ) {
-        Text(text = label, color = MaterialTheme.colorScheme.onSurface)
+        Text(text = label, color = if (isFocused) TvFocusInk else MaterialTheme.colorScheme.onSurface)
     }
 }
 
 @Composable
 internal fun Modifier.tvFocusBorder(focused: Boolean, shape: androidx.compose.ui.graphics.Shape): Modifier =
-    border(TvSpacing.focusWidth, if (focused) MaterialTheme.colorScheme.onSurface else Color.Transparent, shape)
+    border(TvSpacing.focusWidth, if (focused) TvFocusFill else Color.Transparent, shape)
 
 @Composable
 internal fun TvFocusTitle(
@@ -149,7 +278,7 @@ internal fun TvFocusTitle(
         text = title,
         style = style,
         modifier = modifier,
-        maxLines = if (focused) Int.MAX_VALUE else 1,
+        maxLines = if (focused) 2 else 1,
         overflow = TextOverflow.Ellipsis,
     )
 }
@@ -162,15 +291,17 @@ internal fun TvTab(
     onClick: () -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
-    val shape = RoundedCornerShape(12.dp)
+    val shape = RoundedCornerShape(6.dp)
     Button(
         onClick = onClick,
         colors = ButtonDefaults.buttonColors(
-            containerColor = if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
-            contentColor = MaterialTheme.colorScheme.onSurface,
+            containerColor = if (focused) TvFocusFill else Color.Transparent,
+            contentColor = if (focused) TvFocusInk else MaterialTheme.colorScheme.onSurface,
         ),
         shape = shape,
+        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 3.dp),
         modifier = modifier
+            .height(36.dp)
             .semantics { this.selected = selected }
             .onFocusChanged { focused = it.isFocused }
             .tvFocusBorder(focused, shape),
@@ -179,7 +310,7 @@ internal fun TvTab(
             Text(label, maxLines = 1)
             Box(
                 Modifier.width(24.dp).height(3.dp).background(
-                    if (selected) MaterialTheme.colorScheme.onSurfaceVariant else Color.Transparent,
+                    if (selected) (if (focused) TvFocusInk else MaterialTheme.colorScheme.onSurface) else Color.Transparent,
                 ),
             )
         }
@@ -197,6 +328,7 @@ internal fun TvTextField(
 ) {
     val focusManager = LocalFocusManager.current
     val keyboardVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+    val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     OutlinedTextField(
         value = value,
         onValueChange = onValueChange,
@@ -208,9 +340,15 @@ internal fun TvTextField(
         modifier = modifier.onPreviewKeyEvent { event ->
             // A single-line editor consumes Down as cursor movement. With the IME
             // closed the remote needs that key to reach the controls below it.
-            if (!keyboardVisible && event.key == Key.DirectionDown && event.type == KeyEventType.KeyDown) {
-                focusManager.moveFocus(FocusDirection.Down)
-            } else false
+            if (keyboardVisible || event.type != KeyEventType.KeyDown) false
+            else when (event.key) {
+                Key.DirectionDown -> focusManager.moveFocus(FocusDirection.Down)
+                Key.DirectionCenter, Key.Enter -> {
+                    if (event.nativeKeyEvent.repeatCount == 0) keyboard?.show()
+                    true
+                }
+                else -> false
+            }
         },
     )
 }
@@ -225,71 +363,15 @@ internal fun TvDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(title) },
-        text = { Text(message) },
+        title = { Text(title, style = MaterialTheme.typography.headlineSmall) },
+        text = { Text(message, style = MaterialTheme.typography.bodyMedium) },
+        shape = RoundedCornerShape(10.dp),
+        containerColor = MaterialTheme.colorScheme.surface,
         confirmButton = confirmButton,
         dismissButton = dismissButton,
     )
 }
 
-/**
- * Animated audio visualizer for the TV player. Shows pulsing bars that
- * animate when [isPlaying] is true and hold still when paused.
- */
-@Composable
-fun TvAudioVisualizer(
-    isPlaying: Boolean,
-    modifier: Modifier = Modifier,
-    barCount: Int = 24,
-    barColor: Color = MaterialTheme.colorScheme.primary,
-) {
-    var animationPhase by remember { mutableFloatStateOf(0f) }
-
-    LaunchedEffect(isPlaying) {
-        if (isPlaying) {
-            while (true) {
-                animationPhase += 0.15f
-                kotlinx.coroutines.delay(50)
-            }
-        }
-    }
-
-    val barSeeds = remember {
-        List(barCount) { Random.nextFloat() * 2f + 0.5f }
-    }
-
-    Canvas(modifier = modifier) {
-        val canvasWidth = size.width
-        val canvasHeight = size.height
-        val barWidth = canvasWidth / (barCount * 1.8f)
-        val gap = (canvasWidth - barWidth * barCount) / (barCount + 1)
-
-        for (i in 0 until barCount) {
-            val normalizedHeight = if (isPlaying) {
-                val wave = sin(animationPhase + barSeeds[i] * 6f) * 0.5f + 0.5f
-                val jitter = sin(animationPhase * 2.3f + i * 0.7f) * 0.15f
-                (wave + jitter).coerceIn(0.08f, 1f)
-            } else {
-                0.08f
-            }
-
-            val barHeight = canvasHeight * normalizedHeight
-            val x = gap + i * (barWidth + gap)
-            val y = canvasHeight - barHeight
-
-            drawRoundRect(
-                color = barColor.copy(alpha = 0.7f + normalizedHeight * 0.3f),
-                topLeft = Offset(x, y),
-                size = Size(barWidth, barHeight),
-                cornerRadius = CornerRadius(barWidth / 2f, barWidth / 2f),
-            )
-        }
-    }
-}
-
-/**
- * Shimmer loading skeleton for a horizontal row of items (e.g., song cards).
- */
 @Composable
 fun TvLoadingRow(
     modifier: Modifier = Modifier,
@@ -297,19 +379,11 @@ fun TvLoadingRow(
     itemWidth: Dp = 180.dp,
     itemHeight: Dp = 220.dp,
 ) {
-    val shimmerAlpha by rememberInfiniteTransition(label = "shimmer").animateFloat(
-        initialValue = 0.3f,
-        targetValue = 0.7f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(800, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "shimmerAlpha",
-    )
+    val shimmerAlpha = 1f
 
     Row(
-        modifier = modifier.padding(horizontal = 48.dp),
-        horizontalArrangement = Arrangement.spacedBy(16.dp),
+        modifier = modifier,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         repeat(itemCount) {
             Column(
@@ -319,7 +393,7 @@ fun TvLoadingRow(
                     modifier = Modifier
                         .width(itemWidth)
                         .height(itemHeight)
-                        .clip(RoundedCornerShape(12.dp))
+                        .clip(RoundedCornerShape(6.dp))
                         .background(
                             MaterialTheme.colorScheme.surfaceVariant.copy(alpha = shimmerAlpha)
                         ),
@@ -384,6 +458,7 @@ fun TvErrorScreen(
     message: String,
     modifier: Modifier = Modifier,
     onRetry: (() -> Unit)? = null,
+    focusRequester: FocusRequester? = null,
 ) {
     Box(
         modifier = modifier.fillMaxSize(),
@@ -405,6 +480,7 @@ fun TvErrorScreen(
                 TvPrimaryButton(
                     label = stringResource(R.string.retry),
                     onClick = onRetry,
+                    focusRequester = focusRequester,
                 )
             }
         }

@@ -202,14 +202,14 @@ import kotlin.math.roundToInt
             // it instead of on top of it: the sign-in header used to be laid out in the
             // same strip the app bar occupies, so the two sat on each other and the
             // sign-in details ran through the bar as soon as the page filled.
-            Spacer(modifier = Modifier.height(95.dp))
+            Spacer(modifier = Modifier.height(47.5.dp))
 
             // Sign-in header, below the app bar rather than inside it.
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(MaterialTheme.colorScheme.surface)
-                    .padding(horizontal = 24.dp, vertical = 12.dp)
+                    .padding(horizontal = 12.dp, vertical = 6.dp)
                     .onPreviewKeyEvent { event ->
                         if (event.type == KeyEventType.KeyDown && event.key == Key.DirectionUp) {
                             onNavigateUp?.invoke()
@@ -228,11 +228,11 @@ import kotlin.math.roundToInt
                 IconButton(
                     onClick = onBackClick,
                     modifier = Modifier
-                        .size(56.dp)
+                        .size(28.dp)
                         .focusRequester(backFocus)
                         .onFocusChanged { backFocused = it.isFocused }
                         .border(
-                            width = if (backFocused) 3.dp else 0.dp,
+                            width = if (backFocused) 1.5.dp else 0.dp,
                             color = if (backFocused) MaterialTheme.colorScheme.primary else Color.Transparent,
                             shape = CircleShape,
                         ),
@@ -243,7 +243,7 @@ import kotlin.math.roundToInt
                         tint = MaterialTheme.colorScheme.onSurface,
                     )
                 }
-                Spacer(Modifier.size(16.dp))
+                Spacer(Modifier.size(8.dp))
                 Text(
                     text = "Sign in to YouTube Music",
                     style = MaterialTheme.typography.titleLarge,
@@ -463,8 +463,8 @@ import kotlin.math.roundToInt
                     false
                 }
             },
-        contentPadding = PaddingValues(start = 64.dp, top = 95.dp, end = 64.dp, bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(24.dp),
+        contentPadding = PaddingValues(start = 32.dp, top = 47.5.dp, end = 32.dp, bottom = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item {
             TvSettingsHeader(
@@ -478,20 +478,20 @@ import kotlin.math.roundToInt
         item {
             Surface(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(8.dp),
                 color = MaterialTheme.colorScheme.surface,
-                tonalElevation = 4.dp,
+                tonalElevation = 2.dp,
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(24.dp),
+                        .padding(12.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(20.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(80.dp)
+                            .size(40.dp)
                             .clip(CircleShape)
                             .background(MaterialTheme.colorScheme.surfaceVariant),
                         contentAlignment = Alignment.Center,
@@ -619,8 +619,8 @@ import kotlin.math.roundToInt
                      false
                  }
              },
-         contentPadding = PaddingValues(start = 48.dp, top = 95.dp, end = 48.dp, bottom = 16.dp),
-         verticalArrangement = Arrangement.spacedBy(24.dp),
+         contentPadding = PaddingValues(start = 24.dp, top = 47.5.dp, end = 24.dp, bottom = 8.dp),
+         verticalArrangement = Arrangement.spacedBy(12.dp),
      ) {
         item {
             TvSettingsHeader(
@@ -634,16 +634,16 @@ import kotlin.math.roundToInt
         item {
             Surface(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(8.dp),
                 color = MaterialTheme.colorScheme.surface,
-                tonalElevation = 4.dp,
+                tonalElevation = 2.dp,
             ) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(32.dp),
+                        .padding(16.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                      Text(
                          text = "AuraMusic Tv",
@@ -661,13 +661,13 @@ import kotlin.math.roundToInt
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    Spacer(Modifier.height(8.dp))
+                    Spacer(Modifier.height(4.dp))
                     Text(
                         text = "${BuildConfig.ARCHITECTURE.uppercase()} • FOSS TV",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    Spacer(Modifier.height(16.dp))
+                    Spacer(Modifier.height(8.dp))
                     Text(
                         text = "Licensed under GPL-3.0",
                         style = MaterialTheme.typography.bodySmall,
@@ -709,8 +709,8 @@ import kotlin.math.roundToInt
                     false
                 }
             },
-        contentPadding = PaddingValues(start = 48.dp, top = 95.dp, end = 48.dp, bottom = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(24.dp),
+        contentPadding = PaddingValues(start = 24.dp, top = 47.5.dp, end = 24.dp, bottom = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item {
             TvSettingsHeader(
@@ -724,13 +724,13 @@ import kotlin.math.roundToInt
         item {
             Surface(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(8.dp),
                 color = MaterialTheme.colorScheme.surface,
-                tonalElevation = 4.dp,
+                tonalElevation = 2.dp,
             ) {
                 Column(
-                    modifier = Modifier.padding(24.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Text(
                         text = "Storage Management",
@@ -820,8 +820,8 @@ import kotlin.math.roundToInt
                     false
                 }
             },
-        contentPadding = PaddingValues(start = 48.dp, top = 95.dp, end = 48.dp, bottom = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(24.dp),
+        contentPadding = PaddingValues(start = 24.dp, top = 47.5.dp, end = 24.dp, bottom = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item {
             TvSettingsHeader(
@@ -836,12 +836,12 @@ import kotlin.math.roundToInt
         item {
             Surface(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(8.dp),
                 color = MaterialTheme.colorScheme.surface,
             ) {
                 Column(
-                    modifier = Modifier.padding(24.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     Text(
                         text = "Installed version",
@@ -862,22 +862,22 @@ import kotlin.math.roundToInt
         item {
             Surface(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(8.dp),
                 color = MaterialTheme.colorScheme.surface,
-                tonalElevation = 4.dp,
+                tonalElevation = 2.dp,
             ) {
                 Column(
-                    modifier = Modifier.padding(24.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     when {
                         isChecking -> {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 CircularProgressIndicator(
-                                    modifier = Modifier.size(20.dp),
-                                    strokeWidth = 2.dp,
+                                    modifier = Modifier.size(10.dp),
+                                    strokeWidth = 1.dp,
                                 )
-                                Spacer(Modifier.width(12.dp))
+                                Spacer(Modifier.width(6.dp))
                                 Text(
                                     text = "Checking for updates…",
                                     style = MaterialTheme.typography.bodyLarge,
@@ -915,7 +915,7 @@ import kotlin.math.roundToInt
                             )
                             val notes = releaseInfo?.description?.takeIf { it.isNotBlank() }
                             if (notes != null) {
-                                Spacer(Modifier.height(4.dp))
+                                Spacer(Modifier.height(2.dp))
                                 Text(
                                     text = notes,
                                     style = MaterialTheme.typography.bodyMedium,
@@ -924,7 +924,7 @@ import kotlin.math.roundToInt
                                 )
                             }
                             if (installer.phase != TvUpdatePhase.Idle) {
-                                Spacer(Modifier.height(8.dp))
+                                Spacer(Modifier.height(4.dp))
                                 TvUpdateInstallStatus(installer.phase)
                             }
                         }
@@ -948,7 +948,7 @@ import kotlin.math.roundToInt
 
         // Action buttons
         item {
-            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 TvUpdaterButton(
                     label = if (isChecking) "Checking…" else "Check again",
                     onClick = { runCheck(force = true) },
@@ -1007,23 +1007,23 @@ private fun TvUpdaterButton(
     var focused by remember { mutableStateOf(false) }
     Surface(
         modifier = Modifier
-            .clip(RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(6.dp))
             .onFocusChanged { focused = it.isFocused }
             .border(
-                width = if (focused) 3.dp else 0.dp,
+                width = if (focused) 1.5.dp else 0.dp,
                 color = if (focused) MaterialTheme.colorScheme.primary else Color.Transparent,
-                shape = RoundedCornerShape(12.dp),
+                shape = RoundedCornerShape(6.dp),
             )
             .clickable(onClick = onClick),
         color = if (primary) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
-        tonalElevation = 4.dp,
+        tonalElevation = 2.dp,
     ) {
         Text(
             text = label,
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.SemiBold,
             color = if (primary) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 24.dp, vertical = 14.dp),
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
         )
     }
 }
@@ -1059,7 +1059,7 @@ fun TvLastFMSettingsScreen(
             onDismissRequest = { if (!isLoggingIn) { showLoginDialog = false; loginError = null } },
             title = { Text("Login to Last.fm") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     OutlinedTextField(
                         value = tempUsername,
                         onValueChange = { tempUsername = it; loginError = null },
@@ -1081,8 +1081,8 @@ fun TvLastFMSettingsScreen(
                     }
                     if (isLoggingIn) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-                            CircularProgressIndicator(modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.size(8.dp))
+                            CircularProgressIndicator(modifier = Modifier.size(8.dp))
+                            Spacer(modifier = Modifier.size(4.dp))
                             Text("Logging in...", style = MaterialTheme.typography.bodySmall)
                         }
                     }
@@ -1131,8 +1131,8 @@ fun TvLastFMSettingsScreen(
                     if (backButtonFocused) { onNavigateUp?.invoke(); true } else false
                 } else false
             },
-        contentPadding = PaddingValues(start = 64.dp, top = 95.dp, end = 64.dp, bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(24.dp),
+        contentPadding = PaddingValues(start = 32.dp, top = 47.5.dp, end = 32.dp, bottom = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item {
             TvSettingsHeader(
@@ -1147,7 +1147,7 @@ fun TvLastFMSettingsScreen(
         item {
             TvSettingsRow(
                 title = if (isLoggedIn) lastfmUsername else "Not Logged In",
-                icon = { Icon(Icons.Filled.MusicNote, null, modifier = Modifier.size(24.dp)) },
+                icon = { Icon(Icons.Filled.MusicNote, null, modifier = Modifier.size(12.dp)) },
                 trailing = {
                     if (isLoggedIn) {
                         OutlinedButton(onClick = { lastfmSession = ""; lastfmUsername = ""; com.auramusic.lastfm.LastFM.sessionKey = null }) { Text("Logout") }
@@ -1195,12 +1195,12 @@ private fun TvSettingsRow(title: String, icon: @Composable (() -> Unit)? = null,
     var focused by remember { mutableStateOf(false) }
     Surface(
         modifier = Modifier.fillMaxWidth().onFocusChanged { focused = it.isFocused }
-            .border(width = if (focused) 3.dp else 0.dp, color = if (focused) MaterialTheme.colorScheme.primary else Color.Transparent, shape = RoundedCornerShape(12.dp)),
-        shape = RoundedCornerShape(12.dp),
+            .border(width = if (focused) 1.5.dp else 0.dp, color = if (focused) MaterialTheme.colorScheme.primary else Color.Transparent, shape = RoundedCornerShape(6.dp)),
+        shape = RoundedCornerShape(6.dp),
         color = MaterialTheme.colorScheme.surfaceVariant,
-        tonalElevation = 4.dp,
+        tonalElevation = 2.dp,
     ) {
-        Row(Modifier.padding(horizontal = 24.dp, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             icon?.invoke()
             Text(title, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
             trailing?.invoke()
@@ -1214,12 +1214,12 @@ private fun TvSettingsToggle(title: String, checked: Boolean, onCheckedChange: (
     Surface(
         modifier = Modifier.fillMaxWidth().onFocusChanged { focused = it.isFocused }
             .clickable(enabled = enabled) { onCheckedChange(!checked) }
-            .border(width = if (focused) 3.dp else 0.dp, color = if (focused) MaterialTheme.colorScheme.primary else Color.Transparent, shape = RoundedCornerShape(12.dp)),
-        shape = RoundedCornerShape(12.dp),
+            .border(width = if (focused) 1.5.dp else 0.dp, color = if (focused) MaterialTheme.colorScheme.primary else Color.Transparent, shape = RoundedCornerShape(6.dp)),
+        shape = RoundedCornerShape(6.dp),
         color = MaterialTheme.colorScheme.surfaceVariant,
-        tonalElevation = 4.dp,
+        tonalElevation = 2.dp,
     ) {
-        Row(Modifier.padding(horizontal = 24.dp, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(title, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f), color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f))
             Switch(checked = checked, onCheckedChange = onCheckedChange, enabled = enabled)
         }
@@ -1273,10 +1273,7 @@ fun TvPlaybackSettingsScreen(
     )
     val (auraCanvasEnabled, onAuraCanvasEnabledChange) = rememberPreference(
         com.auramusic.app.constants.AuraCanvasEnabledKey,
-        // The TV used to resolve the canvas whatever the stored value said, so ON
-        // stays the standing default: switching to a settings screen must not
-        // change what viewers who never open it see.
-        defaultValue = true,
+        defaultValue = false,
     )
 
     val firstFocus = focusRequester ?: remember { FocusRequester() }
@@ -1298,8 +1295,8 @@ fun TvPlaybackSettingsScreen(
                     false
                 }
             },
-        contentPadding = PaddingValues(start = 48.dp, top = 95.dp, end = 48.dp, bottom = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+        contentPadding = PaddingValues(start = 24.dp, top = 47.5.dp, end = 24.dp, bottom = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         item {
             TvSettingsHeader(
@@ -1316,7 +1313,7 @@ fun TvPlaybackSettingsScreen(
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
             )
         }
 
@@ -1398,7 +1395,7 @@ fun TvPlaybackSettingsScreen(
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.padding(horizontal = 8.dp).padding(top = 12.dp, bottom = 4.dp),
+                modifier = Modifier.padding(horizontal = 4.dp).padding(top = 6.dp, bottom = 2.dp),
             )
         }
 
@@ -1494,7 +1491,7 @@ fun TvPlaybackSettingsScreen(
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.padding(horizontal = 8.dp).padding(top = 12.dp, bottom = 4.dp),
+                modifier = Modifier.padding(horizontal = 4.dp).padding(top = 6.dp, bottom = 2.dp),
             )
         }
 
@@ -1540,13 +1537,13 @@ fun TvPlaybackSettingsScreen(
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp)),
+                    .clip(RoundedCornerShape(8.dp)),
                 color = MaterialTheme.colorScheme.surface,
-                tonalElevation = 4.dp,
+                tonalElevation = 2.dp,
             ) {
                 Column(
-                    modifier = Modifier.padding(24.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     Text(
                         text = "Skip Categories",
@@ -1638,8 +1635,8 @@ fun TvPlaybackSettingsScreen(
                     false
                 }
             },
-        contentPadding = PaddingValues(start = 48.dp, top = 95.dp, end = 48.dp, bottom = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(24.dp),
+        contentPadding = PaddingValues(start = 24.dp, top = 47.5.dp, end = 24.dp, bottom = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item {
             TvSettingsHeader(
@@ -1653,13 +1650,13 @@ fun TvPlaybackSettingsScreen(
         item {
             Surface(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(8.dp),
                 color = MaterialTheme.colorScheme.surface,
-                tonalElevation = 4.dp,
+                tonalElevation = 2.dp,
             ) {
                 Column(
-                    modifier = Modifier.padding(24.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Text(
                         text = "Queue Behavior",
@@ -1705,7 +1702,7 @@ fun TvPlaybackSettingsScreen(
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.padding(horizontal = 8.dp).padding(top = 12.dp, bottom = 4.dp),
+                modifier = Modifier.padding(horizontal = 4.dp).padding(top = 6.dp, bottom = 2.dp),
             )
         }
 
@@ -1812,27 +1809,27 @@ private fun TvContentToggleRow(
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(8.dp))
             .onFocusChanged { rowFocused = it.isFocused }
             .border(
-                width = if (rowFocused) 3.dp else 0.dp,
+                width = if (rowFocused) 1.5.dp else 0.dp,
                 color = if (rowFocused) MaterialTheme.colorScheme.primary else Color.Transparent,
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(8.dp),
             )
             .clickable { onCheckedChange(!checked) },
         color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 4.dp,
+        tonalElevation = 2.dp,
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(24.dp),
+                .padding(12.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Box(
                 modifier = Modifier
-                    .size(48.dp)
+                    .size(24.dp)
                     .clip(CircleShape)
                     .background(MaterialTheme.colorScheme.primaryContainer),
                 contentAlignment = Alignment.Center,
@@ -1879,12 +1876,12 @@ fun TvSliderRow(
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(8.dp))
             .onFocusChanged { rowFocused = it.isFocused }
             .border(
-                width = if (rowFocused) 3.dp else 0.dp,
+                width = if (rowFocused) 1.5.dp else 0.dp,
                 color = if (rowFocused) MaterialTheme.colorScheme.primary else Color.Transparent,
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(8.dp),
             )
             .focusable()
             .onPreviewKeyEvent { event ->
@@ -1906,13 +1903,13 @@ fun TvSliderRow(
                 } else false
             },
         color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 4.dp,
+        tonalElevation = 2.dp,
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(24.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -1971,8 +1968,8 @@ private fun TvPlaceholderSettings(
                     false
                 }
             },
-        contentPadding = PaddingValues(start = 48.dp, top = 95.dp, end = 48.dp, bottom = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(24.dp),
+        contentPadding = PaddingValues(start = 24.dp, top = 47.5.dp, end = 24.dp, bottom = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item {
             TvSettingsHeader(
@@ -1985,14 +1982,14 @@ private fun TvPlaceholderSettings(
         item {
             Surface(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(8.dp),
                 color = MaterialTheme.colorScheme.surface,
             ) {
                 Text(
                     text = body,
                     style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.padding(24.dp),
+                    modifier = Modifier.padding(12.dp),
                 )
             }
         }
@@ -2026,7 +2023,7 @@ fun TvSettingsHeader(
         IconButton(
             onClick = onBackClick,
             modifier = Modifier
-                .size(64.dp)
+                .size(32.dp)
                 .focusRequester(backFocus)
                 .onFocusChanged { state ->
                     focused = state.isFocused
@@ -2035,7 +2032,7 @@ fun TvSettingsHeader(
                 }
                 .graphicsLayer { scaleX = scale; scaleY = scale }
                 .border(
-                    width = if (focused) 3.dp else 0.dp,
+                    width = if (focused) 1.5.dp else 0.dp,
                     color = if (focused) MaterialTheme.colorScheme.primary else Color.Transparent,
                     shape = CircleShape,
                 ),
@@ -2044,7 +2041,7 @@ fun TvSettingsHeader(
                 Icons.AutoMirrored.Filled.ArrowBack,
                 contentDescription = "Back",
                 tint = MaterialTheme.colorScheme.onBackground,
-                modifier = Modifier.size(32.dp),
+                modifier = Modifier.size(16.dp),
             )
         }
 
@@ -2055,7 +2052,7 @@ fun TvSettingsHeader(
             color = MaterialTheme.colorScheme.onBackground,
         )
 
-        Spacer(modifier = Modifier.size(64.dp))
+        Spacer(modifier = Modifier.size(32.dp))
     }
 }
 
@@ -2094,8 +2091,8 @@ fun TvProjectivyPreviewSettingsScreen(
                     true
                 } else false
             },
-        contentPadding = PaddingValues(start = 48.dp, top = 95.dp, end = 48.dp, bottom = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+        contentPadding = PaddingValues(start = 24.dp, top = 47.5.dp, end = 24.dp, bottom = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         item {
             TvSettingsHeader(
@@ -2108,12 +2105,12 @@ fun TvProjectivyPreviewSettingsScreen(
         item {
             Surface(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(8.dp),
                 color = MaterialTheme.colorScheme.surface,
             ) {
                 Column(
-                    modifier = Modifier.padding(24.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     Text(
                         text = if (serviceEnabled) "Indicator enabled" else "Indicator needs permission",
@@ -2205,8 +2202,8 @@ fun TvSystemSettingsScreen(
                     false
                 }
             },
-        contentPadding = PaddingValues(start = 48.dp, top = 95.dp, end = 48.dp, bottom = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+        contentPadding = PaddingValues(start = 24.dp, top = 47.5.dp, end = 24.dp, bottom = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         item {
             TvSettingsHeader(
@@ -2223,7 +2220,7 @@ fun TvSystemSettingsScreen(
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
             )
         }
 
@@ -2293,7 +2290,7 @@ fun TvSystemSettingsScreen(
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.padding(horizontal = 8.dp, vertical = 12.dp),
+                modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp),
             )
         }
 

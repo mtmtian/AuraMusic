@@ -38,6 +38,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -93,8 +94,6 @@ constructor(
         }
     }.stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
 
-    val ytSearchResults = MutableStateFlow<List<YTItem>>(emptyList())
-
     private var searchJob: Job? = null
 
     init {
@@ -120,64 +119,41 @@ constructor(
         _isLoading.value = true
 
         searchJob?.cancel()
-        searchJob = viewModelScope.launch(Dispatchers.IO) {
+        val currentFilter = filter.value
+        searchJob = viewModelScope.launch {
             delay(600)
             try {
-
-                val hideExplicit = context.dataStore.get(HideExplicitKey, false)
-                val hideVideoSongs = context.dataStore.get(HideVideoSongsKey, false)
-
-                // YouTube search with current filter
-                val currentFilter = filter.value
-                val ytResults = try {
-                    val searchFilter = when (currentFilter?.value) {
-                        FILTER_SONG.value -> YouTube.SearchFilter.FILTER_SONG
-                        FILTER_VIDEO.value -> YouTube.SearchFilter.FILTER_VIDEO
-                        FILTER_ALBUM.value -> YouTube.SearchFilter.FILTER_ALBUM
-                        FILTER_ARTIST.value -> YouTube.SearchFilter.FILTER_ARTIST
-                        FILTER_COMMUNITY_PLAYLIST.value -> YouTube.SearchFilter.FILTER_COMMUNITY_PLAYLIST
-                        FILTER_FEATURED_PLAYLIST.value -> YouTube.SearchFilter.FILTER_FEATURED_PLAYLIST
-                        FILTER_PODCAST.value -> YouTube.SearchFilter.FILTER_PODCAST
-                        else -> null // All results
-                    }
-
-                    if (searchFilter != null) {
-                        YouTube.search(searchQuery, searchFilter).getOrNull()?.items?.filterExplicit(hideExplicit)?.filterVideoSongs(hideVideoSongs).orEmpty()
+                val result = kotlinx.coroutines.withContext(Dispatchers.IO) {
+                    val hideExplicit = context.dataStore.get(HideExplicitKey, false)
+                    val hideVideoSongs = context.dataStore.get(HideVideoSongsKey, false)
+                    if (currentFilter == null) {
+                        YouTube.searchSummary(searchQuery).map { summary ->
+                            CombinedSearchResult(searchSummaryPage = summary.filterExplicit(hideExplicit).filterVideoSongs(hideVideoSongs))
+                        }
                     } else {
-                        // For "all" filter, get summary results with section titles
-                        val summaryPage = YouTube.searchSummary(searchQuery).getOrNull()
-                        _searchResults.value = CombinedSearchResult(
-                            localItems = localSearchResults.value,
-                            ytItems = emptyList(),
-                            searchSummaryPage = summaryPage?.filterExplicit(hideExplicit)?.filterVideoSongs(hideVideoSongs),
-                            isLoading = false
-                        )
-                        return@launch
+                        YouTube.search(searchQuery, currentFilter).map { page ->
+                            CombinedSearchResult(ytItems = page.items.filterExplicit(hideExplicit).filterVideoSongs(hideVideoSongs).take(20))
+                        }
                     }
-                } catch (e: Exception) {
-                    emptyList()
                 }
-
-                ytSearchResults.value = ytResults.take(20)
-
-                _searchResults.value = CombinedSearchResult(
-                    localItems = localSearchResults.value,
-                    ytItems = ytSearchResults.value,
-                    isLoading = false
-                )
+                val error = result.exceptionOrNull()
+                if (error is kotlinx.coroutines.CancellationException) throw error
+                _searchResults.value = result.getOrElse { CombinedSearchResult(failed = true) }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
-                _searchResults.value = CombinedSearchResult(
-                    localItems = localSearchResults.value,
-                    ytItems = ytSearchResults.value,
-                    isLoading = false
-                )
+                _searchResults.value = CombinedSearchResult(failed = true)
             } finally {
-                _isLoading.value = false
+                if (query.value == searchQuery && filter.value == currentFilter &&
+                    kotlinx.coroutines.currentCoroutineContext().isActive) {
+                    _isLoading.value = false
+                }
             }
         }
     }
 
     private fun clearResults() {
+        _isLoading.value = false
         _searchResults.value = CombinedSearchResult()
     }
 
@@ -238,8 +214,7 @@ constructor(
 }
 
 data class CombinedSearchResult(
-    val localItems: List<LocalItem> = emptyList(),
     val ytItems: List<YTItem> = emptyList(),
     val searchSummaryPage: SearchSummaryPage? = null,
-    val isLoading: Boolean = false,
+    val failed: Boolean = false,
 )

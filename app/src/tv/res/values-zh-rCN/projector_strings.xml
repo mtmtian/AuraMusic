@@ -4,4 +4,15 @@
     <string name="tv_exit_message">请选择是否在后台继续播放音乐。</string>
     <string name="tv_keep_playing">继续播放</string>
     <string name="tv_stop_and_exit">停止并退出</string>
+    <string name="tv_home_unavailable">无法载入推荐内容</string>
+    <string name="tv_enter_fullscreen">进入全屏</string>
+    <string name="tv_video">视频</string>
+    <string name="tv_library_empty">音乐库暂无内容</string>
+    <string name="tv_loading">正在加载…</string>
+    <string name="tv_playback">播放</string>
+    <string name="tv_timer_active">睡眠定时器已开启</string>
+    <string name="tv_timer_choose">在当前曲目结束或指定时间后暂停。</string>
+    <string name="tv_cancel_timer">取消定时</string>
+    <string name="tv_end_of_track">当前曲目结束</string>
+    <string name="tv_timer_minutes">%1$d 分钟</string>
 </resources>

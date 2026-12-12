@@ -4,4 +4,15 @@
     <string name="tv_exit_message">Choose whether to keep the music playing in the background.</string>
     <string name="tv_keep_playing">Keep playing</string>
     <string name="tv_stop_and_exit">Stop and exit</string>
+    <string name="tv_home_unavailable">Could not load recommendations</string>
+    <string name="tv_enter_fullscreen">Enter fullscreen</string>
+    <string name="tv_video">Video</string>
+    <string name="tv_library_empty">Your library is empty</string>
+    <string name="tv_loading">Loading…</string>
+    <string name="tv_playback">Playback</string>
+    <string name="tv_timer_active">Sleep timer is active</string>
+    <string name="tv_timer_choose">Pause after the current track or a set time.</string>
+    <string name="tv_cancel_timer">Cancel timer</string>
+    <string name="tv_end_of_track">End of track</string>
+    <string name="tv_timer_minutes">%1$d min</string>
 </resources>

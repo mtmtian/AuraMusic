@@ -58,6 +58,7 @@ import com.auramusic.app.tv.TvRecommendationWorkScheduler
 import com.auramusic.app.ui.theme.DefaultThemeColor
 import com.auramusic.app.ui.screens.settings.DarkMode
 import com.auramusic.app.ui.tv.TvApp
+import com.auramusic.app.ui.tv.TvPlayback
 import com.auramusic.app.ui.tv.TvProjectorTheme
 import com.auramusic.app.ui.tv.isInitialTvPress
 import com.auramusic.app.utils.SyncUtils
@@ -88,22 +89,8 @@ import javax.inject.Inject
 @AndroidEntryPoint
 class TvMainActivity : ComponentActivity() {
 
-    /**
-     * Design reference width (in dp) for the TV UI.
-     *
-     * TV devices report wildly different densities: Google TV hardware
-     * (Chromecast with Google TV, Google TV Streamer, Google TV sets) reports
-     * xhdpi (320dpi -> 960dp at 1080p) per the Android TV MDPI design
-     * reference, while many Android TV boxes under-report density (160-213dpi
-     * -> 1443-1920dp at 1080p). The same physical TV therefore yields a very
-     * different dp viewport, so the layout (which was tuned on the wider
-     * Android-TV dp sizes) comes out cramped and inconsistent on Google TV.
-     *
-     * We normalise density so every TV renders at the same reference width
-     * (1920dp at 1080p), making Google TV and Android TV render identically.
-     */
     private companion object {
-        const val TV_REFERENCE_WIDTH_DP = 1920
+        const val TV_REFERENCE_WIDTH_DP = 960
     }
 
     override fun attachBaseContext(newBase: Context) {
@@ -205,9 +192,8 @@ class TvMainActivity : ComponentActivity() {
 
               // Theme preferences
               val darkMode by rememberEnumPreference(DarkModeKey, com.auramusic.app.ui.screens.settings.DarkMode.AUTO)
-              val isSystemInDarkTheme = isSystemInDarkTheme()
               val useDarkTheme = when (darkMode) {
-                  com.auramusic.app.ui.screens.settings.DarkMode.AUTO -> isSystemInDarkTheme
+                  com.auramusic.app.ui.screens.settings.DarkMode.AUTO -> true
                   com.auramusic.app.ui.screens.settings.DarkMode.ON -> true
                   com.auramusic.app.ui.screens.settings.DarkMode.OFF -> false
               }
@@ -218,7 +204,7 @@ class TvMainActivity : ComponentActivity() {
               val selectedThemeColor = Color(selectedThemeColorInt)
               val dynamicThemeSupported = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S
               val themeColor = if (dynamicTheme && dynamicThemeSupported) DefaultThemeColor else selectedThemeColor
-              val selectedFont by rememberPreference(SelectedFontKey, defaultValue = "DEFAULT")
+              val selectedFont by rememberPreference(SelectedFontKey, defaultValue = "MANROPE")
               val fontScale by rememberPreference(FontScaleKey, defaultValue = 1.15f)
               val fontBoldness by rememberPreference(FontBoldnessKey, defaultValue = 0f)
               // The television's own display size is not ours to change, and plenty of
@@ -263,7 +249,7 @@ class TvMainActivity : ComponentActivity() {
                       LocalDatabase provides database,
                       LocalPlayerConnection provides playerConnection
                   ) {
-                      TvProjectorTheme(pureBlack, fontScale / 1.15f * uiScale) {
+                      TvProjectorTheme(useDarkTheme, pureBlack, themeColor, fontScale / 1.15f * uiScale) {
                           TvApp(playerConnection = playerConnection)
                       }
                   }
@@ -282,8 +268,8 @@ class TvMainActivity : ComponentActivity() {
             android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> connection::togglePlayPause
             android.view.KeyEvent.KEYCODE_MEDIA_PLAY -> connection::play
             android.view.KeyEvent.KEYCODE_MEDIA_PAUSE -> connection::pause
-            android.view.KeyEvent.KEYCODE_MEDIA_NEXT -> connection::seekToNext
-            android.view.KeyEvent.KEYCODE_MEDIA_PREVIOUS -> connection::seekToPrevious
+            android.view.KeyEvent.KEYCODE_MEDIA_NEXT -> { { TvPlayback.skip(connection, forward = true) } }
+            android.view.KeyEvent.KEYCODE_MEDIA_PREVIOUS -> { { TvPlayback.skip(connection, forward = false) } }
             else -> return super.dispatchKeyEvent(event)
         }
         if (isInitialTvPress(event.action == android.view.KeyEvent.ACTION_DOWN, event.repeatCount)) {
