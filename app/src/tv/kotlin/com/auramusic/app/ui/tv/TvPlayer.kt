@@ -707,7 +707,6 @@ private fun TvVideoView(
 @Composable
 fun TvPlayerScreen(
     playerConnection: PlayerConnection?,
-    onBackClick: () -> Unit,
     isFullScreen: Boolean,
     onFullScreenChange: (Boolean) -> Unit,
 ) {
@@ -716,15 +715,6 @@ fun TvPlayerScreen(
     var fullscreenQueueOpen by remember { mutableStateOf(false) }
     var videoQualityPanelOpen by remember { mutableStateOf(false) }
     var subtitlePanelOpen by remember { mutableStateOf(false) }
-    BackHandler {
-        when {
-            fullscreenQueueOpen -> fullscreenQueueOpen = false
-            videoQualityPanelOpen -> videoQualityPanelOpen = false
-            subtitlePanelOpen -> subtitlePanelOpen = false
-            isFullScreen -> onFullScreenChange(false)
-            else -> onBackClick()
-        }
-    }
     // Leaving fullscreen takes the panels with it, so neither can reappear over the
     // split layout with no way to close it.
     LaunchedEffect(isFullScreen) {
@@ -744,6 +734,16 @@ fun TvPlayerScreen(
         com.auramusic.app.constants.TvShowLyricsKey,
         false,
     )
+    TvBackPanel(fullscreenQueueOpen || videoQualityPanelOpen || subtitlePanelOpen || isFullScreen || showLyrics) {
+        when {
+            fullscreenQueueOpen -> fullscreenQueueOpen = false
+            videoQualityPanelOpen -> videoQualityPanelOpen = false
+            subtitlePanelOpen -> subtitlePanelOpen = false
+            isFullScreen -> onFullScreenChange(false)
+            showLyrics -> onShowLyricsChange(false)
+            else -> Unit
+        }
+    }
     // On TV, enabling lyrics always means expanded mode. The preference survives
     // navigation, so returning to the player restores the same expanded view.
     val lyricsExpanded = showLyrics

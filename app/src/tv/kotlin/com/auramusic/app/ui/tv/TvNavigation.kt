@@ -10,6 +10,10 @@ import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 
 /**
  * Lightweight in-memory navigation for the TV variant. Avoids pulling in
@@ -39,6 +43,8 @@ import androidx.compose.runtime.remember
 
 class TvNavigator(private val stack: MutableState<List<TvDestination>>) {
     val current: TvDestination get() = stack.value.last()
+    val hasDetail: Boolean get() = stack.value.size > 1
+    internal var closePanel by mutableStateOf<(() -> Unit)?>(null)
 
     fun navigate(destination: TvDestination) {
         stack.value = stack.value + destination
@@ -55,6 +61,18 @@ class TvNavigator(private val stack: MutableState<List<TvDestination>>) {
             true
         } else {
             false
+        }
+    }
+}
+
+@Composable
+internal fun TvBackPanel(isOpen: Boolean, onClose: () -> Unit) {
+    val navigator = LocalTvNavigator.current
+    val latestClose by rememberUpdatedState(onClose)
+    DisposableEffect(navigator, isOpen) {
+        if (isOpen) navigator.closePanel = { latestClose() }
+        onDispose {
+            if (isOpen) navigator.closePanel = null
         }
     }
 }

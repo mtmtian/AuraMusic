@@ -26,12 +26,18 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.AlertDialog
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -53,10 +59,16 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlin.math.sin
 import kotlin.random.Random
+import com.auramusic.app.R
 
 /**
  * Standard TV-styled "primary" button. Adds a focus border + scale so the
@@ -70,24 +82,18 @@ fun TvPrimaryButton(
     onClick: () -> Unit,
 ) {
     var isFocused by remember { mutableStateOf(false) }
-    val scale by animateFloatAsState(
-        targetValue = if (isFocused) 1.06f else 1f,
-        label = "tvButtonScale",
-    )
-    val borderColor = if (isFocused) MaterialTheme.colorScheme.primary else Color.Transparent
+    val shape = RoundedCornerShape(12.dp)
 
     Button(
         onClick = onClick,
         contentPadding = PaddingValues(horizontal = 24.dp, vertical = 12.dp),
         colors = ButtonDefaults.buttonColors(),
+        shape = shape,
         modifier = modifier
+            .heightIn(min = TvSpacing.controlHeight)
             .let { if (focusRequester != null) it.focusRequester(focusRequester) else it }
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
             .onFocusChanged { isFocused = it.isFocused }
-            .border(width = 3.dp, color = borderColor, shape = RoundedCornerShape(20.dp)),
+            .tvFocusBorder(isFocused, shape),
     ) {
         Text(text = label)
     }
@@ -103,29 +109,109 @@ fun TvSecondaryButton(
     onClick: () -> Unit,
 ) {
     var isFocused by remember { mutableStateOf(false) }
-    val scale by animateFloatAsState(
-        targetValue = if (isFocused) 1.06f else 1f,
-        label = "tvOutlinedButtonScale",
-    )
-    val borderColor = if (isFocused) {
-        MaterialTheme.colorScheme.primary
-    } else {
-        MaterialTheme.colorScheme.outline
-    }
+    val shape = RoundedCornerShape(12.dp)
 
     OutlinedButton(
         onClick = onClick,
         contentPadding = PaddingValues(horizontal = 24.dp, vertical = 12.dp),
+        shape = shape,
         modifier = modifier
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
+            .heightIn(min = TvSpacing.controlHeight)
             .onFocusChanged { isFocused = it.isFocused }
-            .border(width = 3.dp, color = borderColor, shape = RoundedCornerShape(20.dp)),
+            .tvFocusBorder(isFocused, shape),
     ) {
         Text(text = label, color = MaterialTheme.colorScheme.onSurface)
     }
+}
+
+@Composable
+internal fun Modifier.tvFocusBorder(focused: Boolean, shape: androidx.compose.ui.graphics.Shape): Modifier =
+    border(TvSpacing.focusWidth, if (focused) MaterialTheme.colorScheme.onSurface else Color.Transparent, shape)
+
+@Composable
+internal fun TvFocusTitle(
+    title: String,
+    focused: Boolean,
+    style: TextStyle = MaterialTheme.typography.bodyLarge,
+    modifier: Modifier = Modifier,
+) {
+    Text(
+        text = title,
+        style = style,
+        modifier = modifier,
+        maxLines = if (focused) Int.MAX_VALUE else 1,
+        overflow = TextOverflow.Ellipsis,
+    )
+}
+
+@Composable
+internal fun TvTab(
+    label: String,
+    selected: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    var focused by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(12.dp)
+    Button(
+        onClick = onClick,
+        colors = ButtonDefaults.buttonColors(
+            containerColor = if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+        ),
+        shape = shape,
+        modifier = modifier
+            .semantics { this.selected = selected }
+            .onFocusChanged { focused = it.isFocused }
+            .tvFocusBorder(focused, shape),
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(label, maxLines = 1)
+            Box(
+                Modifier.width(24.dp).height(3.dp).background(
+                    if (selected) MaterialTheme.colorScheme.onSurfaceVariant else Color.Transparent,
+                ),
+            )
+        }
+    }
+}
+
+@Composable
+internal fun TvTextField(
+    value: String,
+    label: String,
+    onValueChange: (String) -> Unit,
+    keyboardOptions: KeyboardOptions,
+    keyboardActions: KeyboardActions,
+    modifier: Modifier = Modifier,
+) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = onValueChange,
+        label = { Text(label) },
+        singleLine = true,
+        keyboardOptions = keyboardOptions,
+        keyboardActions = keyboardActions,
+        colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = MaterialTheme.colorScheme.onSurface),
+        modifier = modifier,
+    )
+}
+
+@Composable
+internal fun TvDialog(
+    title: String,
+    message: String,
+    onDismiss: () -> Unit,
+    confirmButton: @Composable () -> Unit,
+    dismissButton: @Composable () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = { Text(message) },
+        confirmButton = confirmButton,
+        dismissButton = dismissButton,
+    )
 }
 
 /**
@@ -248,7 +334,7 @@ fun TvLoadingRow(
  */
 @Composable
 fun TvLoadingScreen(
-    message: String = "Loading…",
+    message: String? = null,
     modifier: Modifier = Modifier,
 ) {
     Box(
@@ -263,7 +349,7 @@ fun TvLoadingScreen(
                 modifier = Modifier.size(48.dp),
                 color = MaterialTheme.colorScheme.primary,
             )
-            Text(
+            if (message != null) Text(
                 text = message,
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -291,7 +377,7 @@ fun TvErrorScreen(
             modifier = Modifier.padding(32.dp),
         ) {
             Text(
-                text = "Something went wrong",
+                text = stringResource(R.string.error_loading),
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.onSurface,
@@ -304,7 +390,7 @@ fun TvErrorScreen(
             )
             if (onRetry != null) {
                 TvPrimaryButton(
-                    label = "Try again",
+                    label = stringResource(R.string.retry),
                     onClick = onRetry,
                 )
             }

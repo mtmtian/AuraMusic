@@ -31,6 +31,7 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -78,6 +79,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import coil3.compose.AsyncImage
 import com.auramusic.app.LocalDatabase
 import com.auramusic.app.R
+import com.auramusic.app.BuildConfig
 import com.auramusic.app.constants.ArtistSongSortType
 import com.auramusic.app.constants.AuraCanvasEnabledKey
 import com.auramusic.app.constants.SongSortType
@@ -155,16 +157,18 @@ fun TvAlbumDetailScreen(albumId: String, playerConnection: PlayerConnection?, on
     val localSongs by remember(albumId) { database.albumSongs(albumId) }.collectAsState(emptyList<Song>())
 
     // YouTube data
-    val ytSongs = remember { mutableStateOf<List<SongItem>?>(null) }
-    val ytAlbum = remember { mutableStateOf<com.auramusic.innertube.models.AlbumItem?>(null) }
+    val ytSongs = remember(albumId) { mutableStateOf<List<SongItem>?>(null) }
+    val ytAlbum = remember(albumId) { mutableStateOf<com.auramusic.innertube.models.AlbumItem?>(null) }
+    var albumFailed by remember(albumId) { mutableStateOf(false) }
+    var albumReload by remember(albumId) { mutableStateOf(0) }
 
-    LaunchedEffect(albumId) {
-        if (localSongs.isEmpty() && ytSongs.value == null) {
+    LaunchedEffect(albumId, albumReload) {
+        if (localSongs.isEmpty() && ytSongs.value == null && localAlbum?.album?.isLocal != true) {
             // Try to fetch from YouTube
             YouTube.album(albumId).onSuccess { albumPage ->
                 ytAlbum.value = albumPage.album
                 ytSongs.value = albumPage.songs
-            }
+            }.onFailure { albumFailed = true }
         }
     }
 
@@ -225,6 +229,9 @@ fun TvAlbumDetailScreen(albumId: String, playerConnection: PlayerConnection?, on
         // Who made it, so the canvas is looked up by the same pair the phone asks in.
         // The title is already this layout's own.
         backdropArtist = displaySubtitle,
+        loading = displaySongs.isEmpty() && localAlbum?.album?.isLocal != true && ytSongs.value == null && !albumFailed,
+        errorMessage = if (albumFailed && displaySongs.isEmpty()) stringResource(R.string.error_loading) else null,
+        onRetry = { albumFailed = false; albumReload++ },
     )
 }
 
@@ -296,6 +303,7 @@ fun TvArtistDetailScreen(artistId: String, playerConnection: PlayerConnection?, 
     var backButtonFocused by remember { mutableStateOf(false) }
     val backButtonFocus = focusRequester ?: remember { FocusRequester() }
 
+    val nowPlaying by playerConnection?.mediaMetadata?.collectAsState(null) ?: remember { mutableStateOf(null) }
     // Click handler shared across all YouTube items
     val videoContext = LocalContext.current
     val onYTClick: (com.auramusic.innertube.models.YTItem) -> Unit = { item ->
@@ -498,6 +506,7 @@ fun TvArtistDetailScreen(artistId: String, playerConnection: PlayerConnection?, 
             itemsIndexed(localSongs, key = { index, song -> "${index}_${song.id}" }) { index, song ->
                 SongRowItem(
                     displaySong = DisplaySong.LocalSong(song),
+                    isCurrent = nowPlaying?.id == song.id,
                     onClick = { playerConnection?.playSong(song) },
                 )
             }
@@ -593,8 +602,8 @@ fun TvArtistDetailScreen(artistId: String, playerConnection: PlayerConnection?, 
                 ytPlaylist.value = playlistPage.playlist
                 ytSongs.value = playlistPage.songs
             }
-            .onFailure { error ->
-                ytError = error.localizedMessage ?: "Could not load this playlist"
+            .onFailure {
+                ytError = remoteId
             }
     }
 
@@ -654,9 +663,10 @@ fun TvArtistDetailScreen(artistId: String, playerConnection: PlayerConnection?, 
         showLikeButton = isYtPlaylist,
         isLiked = isLiked,
         onLikeClick = onLikeClick,
-        errorMessage = ytError,
+        loading = isYtPlaylist && displaySongs.isEmpty() && ytSongs.value == null && ytError == null,
+        errorMessage = if (ytError != null) stringResource(R.string.error_loading) else null,
         onRetry = if (ytError != null) {
-            { ytSongs.value = null; reloadKey.value++ }
+            { ytError = null; reloadKey.value++ }
         } else null,
     )
 }
@@ -697,7 +707,15 @@ fun TvCanvasBackdrop(
     // have always seen, and those who never open the switch notice nothing.
     val (auraCanvasEnabled, _) = rememberPreference(AuraCanvasEnabledKey, defaultValue = true)
     Box(modifier = modifier.fillMaxSize()) {
-        if (!imageUrl.isNullOrBlank() || !backdropTitle.isNullOrBlank() || !backdropArtist.isNullOrBlank()) {
+        if (BuildConfig.PROJECTOR_BUILD) {
+            AsyncImage(
+                model = imageUrl,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                alpha = 0.16f,
+                modifier = Modifier.fillMaxSize(),
+            )
+        } else if (!imageUrl.isNullOrBlank() || !backdropTitle.isNullOrBlank() || !backdropArtist.isNullOrBlank()) {
             @UnstableApi
             AuraCanvasImage(
                 title = backdropTitle?.takeIf { it.isNotBlank() },
@@ -719,8 +737,8 @@ fun TvCanvasBackdrop(
                 .fillMaxSize()
                 .background(
                     Brush.verticalGradient(
-                        0f to behind.copy(alpha = 0.72f),
-                        0.55f to behind.copy(alpha = 0.84f),
+                        0f to behind.copy(alpha = if (BuildConfig.PROJECTOR_BUILD) 0.4f else 0.72f),
+                        0.55f to behind.copy(alpha = if (BuildConfig.PROJECTOR_BUILD) 0.6f else 0.84f),
                         1f to behind.copy(alpha = 0.94f),
                     ),
                 ),
@@ -746,6 +764,7 @@ private fun TvDetailLayout(
     /** Who the page belongs to, for the canvas backdrop. Null when there is nobody. */
     backdropArtist: String? = null,
     backdropAlbum: String? = null,
+    loading: Boolean = false,
     /** Set when the online source failed to load, so it is not shown as an empty collection. */
     errorMessage: String? = null,
     onRetry: (() -> Unit)? = null,
@@ -756,6 +775,12 @@ private fun TvDetailLayout(
     // the row below does not have to know where they came from.
     val songContext = LocalContext.current
     val songNavigator = LocalTvNavigator.current
+    val listState = rememberLazyListState()
+    val trackKeys = remember(displaySongs) { tvFocusKeys("tracks", displaySongs.map { it.id }) }
+    restoreTvFocusGroup("tracks", trackKeys, listState, firstIndex = 2, ready = !loading) {
+        backButtonFocus.requestFocus()
+    }
+    val nowPlaying by playerConnection?.mediaMetadata?.collectAsState(null) ?: remember { mutableStateOf(null) }
     // Tracks whether the back button currently holds focus. We only steal
     // the up-key to escape to the top nav bar when this is true – otherwise
     // we let Compose's normal focus traversal move focus between rows so
@@ -778,6 +803,7 @@ private fun TvDetailLayout(
         )
 
     LazyColumn(
+        state = listState,
         modifier = Modifier
             .fillMaxSize()
             .onPreviewKeyEvent { event ->
@@ -867,14 +893,14 @@ private fun TvDetailLayout(
                     }
                     Spacer(modifier = Modifier.height(8.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        TvPrimaryButton(label = "Play all") {
+                        TvPrimaryButton(label = stringResource(R.string.play_all)) {
                             playerConnection.playAll(displaySongs, playAllTitle)
                         }
-                        TvSecondaryButton(label = "Shuffle") {
+                        TvSecondaryButton(label = stringResource(R.string.shuffle)) {
                             playerConnection.playAll(displaySongs.shuffled(), playAllTitle)
                         }
                         if (showLikeButton) {
-                            TvSecondaryButton(label = if (isLiked) "Liked" else "Like") {
+                            TvSecondaryButton(label = stringResource(if (isLiked) R.string.liked else R.string.like)) {
                                 onLikeClick()
                             }
                         }
@@ -884,32 +910,26 @@ private fun TvDetailLayout(
         }
         item { Spacer(modifier = Modifier.height(8.dp)) }
 
-        itemsIndexed(displaySongs, key = { index, displaySong -> "${index}_${displaySong.id}" }) { index, displaySong ->
+        itemsIndexed(displaySongs, key = { index, _ -> trackKeys[index].lazyKey }) { index, displaySong ->
             SongRowItem(
                 displaySong = displaySong,
-                onClick = { playerConnection?.playDisplaySong(displaySong, songContext, songNavigator, displaySongs) },
+                isCurrent = nowPlaying?.id == displaySong.id,
+                onClick = {
+                    if (playerConnection != null) {
+                        playerConnection.playDisplaySong(displaySong, songContext, songNavigator, displaySongs)
+                        if (songNavigator.current != TvDestination.Player) songNavigator.navigate(TvDestination.Player)
+                    }
+                },
+                modifier = Modifier.tvFocusItem(trackKeys[index], index),
             )
         }
 
         if (displaySongs.isEmpty()) {
             item {
-                if (errorMessage != null) {
-                    Text(
-                        text = errorMessage ?: "Could not load this collection.",
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.error,
-                    )
-                    if (onRetry != null) {
-                        androidx.compose.material3.Button(onClick = onRetry) {
-                            Text(text = "Retry")
-                        }
-                    }
-                } else {
-                    Text(
-                        text = "No songs in this collection.",
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                when {
+                    loading -> TvLoadingScreen()
+                    errorMessage != null -> TvErrorScreen(errorMessage, onRetry = onRetry)
+                    else -> TvEmptyState(stringResource(R.string.playlist_is_empty))
                 }
             }
         }
@@ -918,10 +938,10 @@ private fun TvDetailLayout(
 }
 
 @Composable
-private fun SongRowItem(displaySong: DisplaySong, onClick: () -> Unit, modifier: Modifier = Modifier) {
+private fun SongRowItem(displaySong: DisplaySong, isCurrent: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val isFocusedState = remember { mutableStateOf(false) }
     val borderColor = if (isFocusedState.value) {
-        MaterialTheme.colorScheme.primary
+        MaterialTheme.colorScheme.onSurface
     } else {
         Color.Transparent
     }
@@ -969,7 +989,8 @@ private fun SongRowItem(displaySong: DisplaySong, onClick: () -> Unit, modifier:
                     style = MaterialTheme.typography.bodyLarge,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onBackground,
-                    maxLines = 1,
+                    maxLines = if (isFocusedState.value) Int.MAX_VALUE else 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                 )
                 if (displaySong.explicit) {
                     Icon(
@@ -985,6 +1006,11 @@ private fun SongRowItem(displaySong: DisplaySong, onClick: () -> Unit, modifier:
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
+            )
+            if (isCurrent) Text(
+                text = stringResource(R.string.now_playing),
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary,
             )
         }
         // Duration if available

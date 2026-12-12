@@ -32,6 +32,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -39,6 +41,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
@@ -85,6 +88,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.DisposableEffect
@@ -92,6 +96,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
@@ -238,11 +243,11 @@ private fun rememberCarouselDimens(screenWidth: Dp): CarouselDimens {
     )
 }
 
-enum class TvSection(val label: String) {
-    HOME("Home"),
-    LIBRARY("Library"),
-    SEARCH("Search"),
-    SETTINGS("Settings"),
+enum class TvSection(val label: Int) {
+    HOME(R.string.home),
+    LIBRARY(R.string.filter_library),
+    SEARCH(R.string.search),
+    SETTINGS(R.string.settings),
 }
 
 /**
@@ -263,6 +268,9 @@ enum class TvSection(val label: String) {
  fun TvApp(playerConnection: PlayerConnection?) {
      val sectionState = remember { mutableStateOf<TvSection>(TvSection.HOME) }
      val navigator = rememberTvNavigator()
+     val currentDestination = navigator.current
+     val focusVisit = rememberTvFocusVisit(sectionState.value, currentDestination)
+     val pageState = rememberSaveableStateHolder()
      val isPlayingState = playerConnection?.isPlaying?.collectAsState() ?: remember { mutableStateOf(false) }
      val currentSong by playerConnection?.currentSong?.collectAsState(null) ?: remember { mutableStateOf(null) }
      val currentMediaMetadata by playerConnection?.mediaMetadata?.collectAsState(null) ?: remember { mutableStateOf(null) }
@@ -283,79 +291,56 @@ enum class TvSection(val label: String) {
     var availableUpdate by remember { mutableStateOf<ReleaseInfo?>(null) }
     var showUpdateDialog by remember { mutableStateOf(false) }
 
-      // Handle remote back button: go back in navigator, or show exit dialog
-      // Only handle back when no overlay/dialog is showing to avoid conflicts
-      androidx.activity.compose.BackHandler(enabled = !showExitDialog && !showUpdateDialog) {
-          val nav = navigator
-          if (nav.current is TvDestination.Player) {
-              nav.popBack()
-              // LaunchedEffect below handles focus when destination changes
-          } else if (nav.current != TvDestination.Home) {
-              nav.popBack()
-          } else if (sectionState.value != TvSection.HOME) {
-              sectionState.value = TvSection.HOME
-          } else {
-              showExitDialog = true
+      val keyboard = LocalSoftwareKeyboardController.current
+      val keyboardVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+      val goBack: () -> Unit = {
+          when (TvBackLayers(
+              dialog = showExitDialog || showUpdateDialog,
+              keyboard = keyboardVisible,
+              panel = navigator.closePanel != null,
+              detail = navigator.hasDetail,
+              tab = sectionState.value != TvSection.HOME,
+          ).step()) {
+              TvBackStep.Dialog -> {
+                  showExitDialog = false
+                  showUpdateDialog = false
+              }
+              TvBackStep.Keyboard -> keyboard?.hide()
+              TvBackStep.Panel -> navigator.closePanel?.invoke()
+              TvBackStep.Detail -> navigator.popBack()
+              TvBackStep.Home -> sectionState.value = TvSection.HOME
+              TvBackStep.Exit -> showExitDialog = true
           }
       }
+      BackHandler(onBack = goBack)
 
      val view = LocalView.current
 
-      // Exit confirmation dialog
       if (showExitDialog) {
-          var exitButtonFocused by remember { mutableStateOf(false) }
-          var stayButtonFocused by remember { mutableStateOf(false) }
-          androidx.compose.material3.AlertDialog(
-              onDismissRequest = { showExitDialog = false },
-              title = { Text("Exit AuraMusic?", fontWeight = FontWeight.Bold) },
-              text = { Text("Keep music playing and control it from the Google TV quick menu, or stop playback and exit.") },
-               confirmButton = {
-                   Button(
-                       onClick = {
-                           showExitDialog = false
-                           (view.context as? android.app.Activity)?.moveTaskToBack(true)
-                       },
-                       modifier = Modifier
-                           .onFocusChanged { exitButtonFocused = it.isFocused }
-                           .border(
-                               width = if (exitButtonFocused) 3.dp else 0.dp,
-                               color = if (exitButtonFocused) MaterialTheme.colorScheme.primary else Color.Transparent,
-                               shape = RoundedCornerShape(8.dp),
-                           ),
-                   ) {
-                       Text("Keep playing")
-                   }
-               },
-              dismissButton = {
-                  Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                  Button(
-                      onClick = { showExitDialog = false },
-                      colors = ButtonDefaults.outlinedButtonColors(
-                          containerColor = MaterialTheme.colorScheme.surface,
-                          contentColor = MaterialTheme.colorScheme.onSurface,
-                      ),
-                      modifier = Modifier
-                          .onFocusChanged { stayButtonFocused = it.isFocused }
-                          .border(
-                              width = if (stayButtonFocused) 3.dp else 0.dp,
-                              color = if (stayButtonFocused) MaterialTheme.colorScheme.primary else Color.Transparent,
-                              shape = RoundedCornerShape(8.dp),
-                          ),
-                  ) {
-                      Text("Stay")
+          val stay = remember { FocusRequester() }
+          val dismiss = { showExitDialog = false }
+          TvDialog(
+              title = stringResource(R.string.tv_exit_title),
+              message = stringResource(R.string.tv_exit_message),
+              onDismiss = dismiss,
+              confirmButton = {
+                  TvPrimaryButton(label = stringResource(R.string.tv_keep_playing)) {
+                      dismiss()
+                      (view.context as? android.app.Activity)?.moveTaskToBack(true)
                   }
-                   Button(
-                       onClick = {
-                           showExitDialog = false
-                           playerConnection?.player?.let { player ->
-                               player.stop()
-                               player.clearMediaItems()
-                           }
-                           (view.context as? android.app.Activity)?.finish()
-                       },
-                   ) {
-                       Text("Stop & exit")
-                   }
+              },
+              dismissButton = {
+                  LaunchedEffect(Unit) { stay.requestFocus() }
+                  Row(horizontalArrangement = Arrangement.spacedBy(TvSpacing.gap)) {
+                      TvPrimaryButton(label = stringResource(R.string.cancel), focusRequester = stay, onClick = dismiss)
+                      TvSecondaryButton(label = stringResource(R.string.tv_stop_and_exit)) {
+                          dismiss()
+                          playerConnection?.player?.let { player ->
+                              player.stop()
+                              player.clearMediaItems()
+                          }
+                          (view.context as? android.app.Activity)?.finish()
+                      }
                   }
               },
           )
@@ -525,6 +510,10 @@ enum class TvSection(val label: String) {
       // Handle keyboard shortcuts for TV remote
       val onPreviewKeyEvent: (androidx.compose.ui.input.key.KeyEvent) -> Boolean = { event ->
           if (event.type == KeyEventType.KeyDown) {
+              when (event.key) {
+                  Key.DirectionUp, Key.DirectionDown, Key.DirectionLeft, Key.DirectionRight,
+                  Key.DirectionCenter, Key.Enter -> focusVisit.cancel()
+              }
               if (isDimmed) {
                   // Any key at all lifts the dim, including one that goes nowhere
                   // else: the point is that the listener moved, not that they moved
@@ -574,15 +563,16 @@ enum class TvSection(val label: String) {
              }
         }
 
-       CompositionLocalProvider(LocalTvNavigator provides navigator) {
+       CompositionLocalProvider(
+           LocalTvNavigator provides navigator,
+           LocalTvFocusVisit provides focusVisit,
+       ) {
          Surface(
              modifier = Modifier
                  .fillMaxSize()
                  .onPreviewKeyEvent(onPreviewKeyEvent),
              color = MaterialTheme.colorScheme.background,
          ) {
-             val currentDestination = navigator.current
-
              // Content + top bar layout — top bar is ALWAYS visible
              Box(modifier = Modifier.fillMaxSize()) {
                  // Focus requesters for navigation between top bar and content
@@ -592,31 +582,31 @@ enum class TvSection(val label: String) {
                  val overlayFocusRequester = remember { FocusRequester() }
 
                   // Set up focus for content screens - focus content when section changes
-                   LaunchedEffect(sectionState.value, currentDestination) {
+                   LaunchedEffect(focusVisit) {
                        if (currentDestination !is TvDestination.Player) playerFullscreen = false
-                       kotlinx.coroutines.delay(100)
+                       if (focusVisit.pending != null) return@LaunchedEffect
                        when {
                            // Player takes its own focus — don't interfere
                            currentDestination is TvDestination.Player -> { }
                            // Detail/overlay screens get overlay focus
                            currentDestination != TvDestination.Home && currentDestination != TvDestination.Settings -> runCatching { overlayFocusRequester.requestFocus() }
                            // Top-level sections get their section focus
-                           sectionState.value == TvSection.HOME -> runCatching { homeFocusRequester.requestFocus() }
+                           sectionState.value == TvSection.HOME -> Unit
                            else -> runCatching { detailFocusRequester.requestFocus() }
                        }
                    }
 
                  // Content area
                  Box(modifier = Modifier.fillMaxSize()) {
+                     pageState.SaveableStateProvider("${sectionState.value.name}:$currentDestination") {
                      when (currentDestination) {
                          is TvDestination.Player -> TvPlayerScreen(
                              playerConnection = playerConnection,
-                             onBackClick = { navigator.popBack() },
                              isFullScreen = playerFullscreen,
                              onFullScreenChange = { playerFullscreen = it },
                          )
                          else -> {
-                             when (sectionState.value) {
+                             if (!navigator.hasDetail) when (sectionState.value) {
                                  TvSection.HOME -> TvHomeScreen(
                                      playerConnection = playerConnection,
                                      focusRequester = homeFocusRequester,
@@ -650,8 +640,8 @@ enum class TvSection(val label: String) {
                              }
 
                              // Overlay detail/setting screens if needed
-                             if (currentDestination != TvDestination.Home && currentDestination != TvDestination.Settings) {
-                                 val onUp: () -> Unit = { runCatching { detailFocusRequester.requestFocus() } }
+                             if (navigator.hasDetail) {
+                                 val onUp: () -> Unit = { runCatching { topBarFocusRequester.requestFocus() } }
                                  // Full screen overlay for all destinations
                                  Surface(
                                      modifier = Modifier.fillMaxSize(),
@@ -741,6 +731,7 @@ enum class TvSection(val label: String) {
                              }
                          }
                      }
+                     }
                  }
 
                  // Top bar overlaid on top with transparent background
@@ -756,7 +747,7 @@ enum class TvSection(val label: String) {
                      playerConnection = playerConnection,
                      onMiniPlayerClick = { navigator.navigate(TvDestination.Player) },
                      onBackClick = if (currentDestination is TvDestination.Player) {
-                         { navigator.popBack() }
+                         goBack
                      } else null,
                      isPlayerMode = currentDestination is TvDestination.Player,
                      onNavigateDown = {
@@ -869,7 +860,7 @@ enum class TvSection(val label: String) {
             TvSection.entries.forEachIndexed { index, section ->
                 val isSelected = section == current
                 TvNavButton(
-                    label = section.label,
+                    label = stringResource(section.label),
                     isSelected = isSelected,
                     focusRequester = if (index == 0) firstButtonFocus else null,
                     onClick = { onSelect(section) },
@@ -886,29 +877,13 @@ enum class TvSection(val label: String) {
      focusRequester: FocusRequester?,
      onClick: () -> Unit,
  ) {
-     val isFocusedState = remember { mutableStateOf(false) }
-     val borderColor = if (isFocusedState.value) {
-         MaterialTheme.colorScheme.primary
-     } else {
-         Color.Transparent
-     }
-     Button(
+     TvTab(
+         label = label,
+         selected = isSelected,
          onClick = onClick,
-         colors = if (isSelected) {
-             ButtonDefaults.buttonColors()
-         } else {
-             ButtonDefaults.outlinedButtonColors(
-                 containerColor = MaterialTheme.colorScheme.surface,
-                 contentColor = MaterialTheme.colorScheme.onSurface,
-             )
-         },
          modifier = Modifier
-             .let { if (focusRequester != null) it.focusRequester(focusRequester) else it }
-             .onFocusChanged { isFocusedState.value = it.isFocused }
-             .border(width = 3.dp, color = borderColor, shape = RoundedCornerShape(20.dp)),
-     ) {
-         Text(text = label)
-     }
+             .let { if (focusRequester != null) it.focusRequester(focusRequester) else it },
+     )
  }
 
 @Composable
@@ -993,7 +968,7 @@ fun TvTopBar(
                          )
                      )
                  )
-                 .padding(horizontal = 48.dp, vertical = 16.dp),
+                 .padding(horizontal = TvSpacing.safeHorizontal, vertical = TvSpacing.safeVertical),
              horizontalArrangement = Arrangement.spacedBy(16.dp),
              verticalAlignment = Alignment.CenterVertically,
          ) {
@@ -1053,7 +1028,7 @@ fun TvTopBar(
                 // was also asked a second time here, and that second question knew
                 // only about songs - so a video, which is neither, was dismissed from
                 // the bar even though the caller had already decided it belonged.
-                if (!compactTopBar && showMiniPlayer) {
+                if (showMiniPlayer) {
                     val miniTitle = currentSong?.title ?: currentMediaMetadata?.title.orEmpty()
                     val miniArtists = currentSong?.artists?.joinToString(", ") { it.name }
                         ?: currentMediaMetadata?.artists?.joinToString(", ") { it.name }.orEmpty()
@@ -1103,7 +1078,7 @@ fun TvTopBar(
                                 }
                                 .border(
                                     width = if (miniInfoFocused) 3.dp else 0.dp,
-                                    color = if (miniInfoFocused) MaterialTheme.colorScheme.primary else Color.Transparent,
+                                    color = if (miniInfoFocused) MaterialTheme.colorScheme.onSurface else Color.Transparent,
                                     shape = RoundedCornerShape(6.dp),
                                 )
                                 .onFocusChanged { miniInfoFocused = it.isFocused },
@@ -1227,7 +1202,7 @@ fun TvTopBar(
                     else -> focusRequesters[index - 1]
                 }
                 TvNavButton(
-                    label = section.label,
+                    label = stringResource(section.label),
                     isSelected = isSelected,
                     focusRequester = buttonFocusRequester,
                     onClick = { onSectionSelect?.invoke(section) ?: run { sectionState.value = section } },
@@ -1448,6 +1423,21 @@ fun TvHomeScreen(
     val isLoading = viewModel.isLoading.collectAsState().value
     val isPlaying = (playerConnection?.isPlaying?.collectAsState() ?: remember { mutableStateOf(false) }).value
     val homeListState = rememberLazyListState()
+    val sections = homePage?.sections.orEmpty().filter { it.items.isNotEmpty() }
+    val youtubeShelves = tvFocusKeys("youtube-home", sections.map { it.title }).map { it.lazyKey }
+    val similarShelves = tvFocusKeys("similar", similarRecommendations.orEmpty().map { it.title.id }).map { it.lazyKey }
+    val shelves = buildList {
+        if (isRefreshing) add("refresh")
+        if (pinnedSpeedDialItems.isNotEmpty()) add("speed_dial")
+        if (!quickPicks.isNullOrEmpty()) add("quick_picks")
+        if (!forgottenFavorites.isNullOrEmpty()) add("forgotten_favorites")
+        if (!keepListening.isNullOrEmpty()) add("keep_listening")
+        addAll(similarShelves)
+        if (!accountPlaylists.isNullOrEmpty()) add("account_playlists")
+        addAll(youtubeShelves)
+        if (!communityPlaylists.isNullOrEmpty()) add("community_playlists")
+    }
+    restoreTvShelfPosition(shelves, homeListState, ready = !isLoading && !isRefreshing)
 
     // Track which content section (row) is currently focused
     var focusedItemIndex by remember { mutableStateOf(-1) }
@@ -1529,7 +1519,7 @@ fun TvHomeScreen(
         ) {
          // Refresh indicator
          if (isRefreshing) {
-             item {
+             item(key = "refresh") {
                 Text(
                     text = "Syncing…",
                     style = MaterialTheme.typography.bodyLarge,
@@ -1543,6 +1533,7 @@ fun TvHomeScreen(
            item(key = "speed_dial") {
                 YouTubeSectionRow(
                     title = "Speed Dial",
+                    focusSection = "speed_dial",
                     items = speedDialItems.take(6).map { it.toYTItem() },
                     playerConnection = playerConnection,
                     onItemFocused = { focusedItem = it },
@@ -1575,6 +1566,7 @@ fun TvHomeScreen(
                item(key = "quick_picks") {
                     SongRow(
                         title = "Quick picks",
+                        focusSection = "quick_picks",
                         songs = quickPicks!!,
                         onSongClick = { song: Song -> TvPlayback.playLibrarySong(tvContext, playerConnection, navigator, song) },
                         onItemFocused = { focusedItem = it },
@@ -1589,6 +1581,7 @@ fun TvHomeScreen(
                item(key = "forgotten_favorites") {
                     SongRow(
                         title = "Forgotten favorites",
+                        focusSection = "forgotten_favorites",
                         songs = forgottenFavorites!!,
                         onSongClick = { song: Song -> TvPlayback.playLibrarySong(tvContext, playerConnection, navigator, song) },
                         onItemFocused = { focusedItem = it },
@@ -1603,6 +1596,7 @@ fun TvHomeScreen(
                item(key = "keep_listening") {
                    LocalItemRow(
                         title = "Keep listening",
+                        focusSection = "keep_listening",
                         localItems = keepListening!!,
                         playerConnection = playerConnection,
                         onItemFocused = { focusedItem = it },
@@ -1624,9 +1618,10 @@ fun TvHomeScreen(
                         is com.auramusic.app.db.entities.Song -> recommendation.title.song.title
                         else -> recommendation.title.toString()
                     }
-                    item(key = "similar_$recIndex") {
+                    item(key = similarShelves[recIndex]) {
                         YouTubeSectionRow(
                             title = "Similar to $titleName",
+                            focusSection = similarShelves[recIndex],
                             items = recommendation.items,
                             playerConnection = playerConnection,
                             onItemFocused = { focusedItem = it },
@@ -1677,6 +1672,7 @@ fun TvHomeScreen(
             item(key = "account_playlists") {
                 YouTubeSectionRow(
                     title = "Your YouTube Playlists",
+                    focusSection = "account_playlists",
                     items = playlists.take(10),
                     playerConnection = playerConnection,
                     onItemFocused = { focusedItem = it },
@@ -1697,13 +1693,13 @@ fun TvHomeScreen(
         }
 
         // Display home page sections from YouTube
-        val sections = homePage?.sections.orEmpty()
         sections.forEachIndexed { sectionIndex, section ->
             if (section.items.isNotEmpty()) {
-                item(key = "yt_section_$sectionIndex") {
+                item(key = youtubeShelves[sectionIndex]) {
                     val sectionTitle = section.title
                     YouTubeSectionRow(
                         title = sectionTitle,
+                        focusSection = youtubeShelves[sectionIndex],
                         items = section.items,
                         playerConnection = playerConnection,
                         onItemFocused = { focusedItem = it },
@@ -1739,6 +1735,7 @@ fun TvHomeScreen(
             item(key = "community_playlists") {
                 YouTubeSectionRow(
                     title = "Community Playlists",
+                    focusSection = "community_playlists",
                     items = communityPlaylists.map { it.playlist },
                     playerConnection = playerConnection,
                     onItemFocused = { focusedItem = it },
@@ -1794,6 +1791,7 @@ fun YouTubeSectionRow(
     onYTItemClick: (YTItem) -> Unit,
     modifier: Modifier = Modifier,
     onItemFocused: ((FocusedItemInfo?) -> Unit)? = null,
+    focusSection: String = title,
 ) {
     Column(
         modifier = modifier,
@@ -1822,11 +1820,12 @@ fun YouTubeSectionRow(
                     )
             )
         }
-        LazyRow(
-            horizontalArrangement = Arrangement.spacedBy(24.dp),
+        TvShelf(
+            section = focusSection,
+            items = items.distinctBy { it.id },
+            id = { it.id },
             modifier = Modifier.fillMaxWidth(),
-        ) {
-            items(items.distinctBy { it.id }, key = { it.id }) { item ->
+        ) { item, itemModifier ->
                 YouTubeMediaCard(
                     item = item,
                     // A music video is a wide picture and an album is a square one,
@@ -1839,8 +1838,8 @@ fun YouTubeSectionRow(
                     },
                     onClick = { onYTItemClick(item) },
                     onFocusChanged = onItemFocused,
+                    modifier = itemModifier,
                 )
-            }
         }
     }
 }
@@ -1881,16 +1880,13 @@ fun YouTubeMediaCard(
     onClick: () -> Unit,
     onFocusChanged: ((FocusedItemInfo?) -> Unit)? = null,
     thumbnailRatio: Float = 1f,
+    modifier: Modifier = Modifier,
 ) {
     val isFocusedState = remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val bringIntoViewRequester = remember { BringIntoViewRequester() }
-    val scale by animateFloatAsState(
-        targetValue = if (isFocusedState.value) 1.06f else 1f,
-        label = "tvYouTubeCardScale",
-    )
     val borderColor = if (isFocusedState.value) {
-        MaterialTheme.colorScheme.primary
+        MaterialTheme.colorScheme.onSurface
     } else {
         Color.Transparent
     }
@@ -1928,12 +1924,8 @@ fun YouTubeMediaCard(
         // Artist: circular thumbnail with name below, no card surface
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier
+            modifier = modifier
                 .width(200.dp)
-                .graphicsLayer {
-                    scaleX = scale
-                    scaleY = scale
-                }
                 .bringIntoViewRequester(bringIntoViewRequester)
                 .onFocusChanged { focusState ->
                     isFocusedState.value = focusState.isFocused
@@ -1975,16 +1967,12 @@ fun YouTubeMediaCard(
         val shape = RoundedCornerShape(12.dp)
         Surface(
             onClick = onClick,
-            modifier = Modifier
+            modifier = modifier
                 // Width only, deliberately: a fixed height here is what clipped the
                 // second line of text out of the card once the type was scaled up, and
                 // the card has no reason to insist on a height it cannot keep. The
                 // thumbnail keeps its own, so what grows is the writing.
                 .width(200.dp)
-                .graphicsLayer {
-                    scaleX = scale
-                    scaleY = scale
-                }
                 .bringIntoViewRequester(bringIntoViewRequester)
                 .onFocusChanged { focusState ->
                     isFocusedState.value = focusState.isFocused
@@ -2188,6 +2176,15 @@ fun TvLibraryScreen(
     // Track which content section (row) is currently focused
     var focusedItemIndex by remember { mutableStateOf(-1) }
     var focusedLibraryItem by remember { mutableStateOf<FocusedItemInfo?>(null) }
+    val libraryListState = rememberLazyListState()
+    val shelves = buildList {
+        add("header")
+        if (songs.isNotEmpty()) add("songs")
+        add("playlists")
+        if (artists.isNotEmpty()) add("artists")
+        if (albums.isNotEmpty()) add("albums")
+    }
+    restoreTvShelfPosition(shelves, libraryListState, ready = true)
 
     Box(modifier = Modifier.fillMaxSize()) {
         focusedLibraryItem?.thumbnailUrl?.let { thumbnailUrl ->
@@ -2219,6 +2216,7 @@ fun TvLibraryScreen(
         }
 
     LazyColumn(
+        state = libraryListState,
         modifier = Modifier
             .fillMaxSize()
             .focusRequester(focusRequester ?: remember { FocusRequester() })
@@ -2252,6 +2250,7 @@ fun TvLibraryScreen(
             item(key = "songs") {
                 SongRow(
                     title = "Liked songs",
+                    focusSection = "songs",
                     songs = songs,
                     onSongClick = { song: Song -> TvPlayback.playLibrarySong(tvContext, playerConnection, navigator, song) },
                     modifier = Modifier.onFocusChanged { state -> if (state.hasFocus) focusedItemIndex = 1 },
@@ -2275,6 +2274,7 @@ fun TvLibraryScreen(
             }
             LocalItemRow(
                 title = "Playlists",
+                focusSection = "playlists",
                 localItems = libraryPlaylists.distinctBy { it.id },
                 playerConnection = playerConnection,
                 modifier = Modifier.onFocusChanged { state -> if (state.hasFocus) focusedItemIndex = 2 },
@@ -2285,6 +2285,7 @@ fun TvLibraryScreen(
             item(key = "artists") {
                 LocalItemRow(
                     title = "Subscribed artists",
+                    focusSection = "artists",
                     localItems = artists,
                     playerConnection = playerConnection,
                     modifier = Modifier.onFocusChanged { state -> if (state.hasFocus) focusedItemIndex = 3 },
@@ -2296,6 +2297,7 @@ fun TvLibraryScreen(
             item(key = "albums") { 
                 LocalItemRow(
                     title = "Albums", 
+                    focusSection = "albums",
                     localItems = albums, 
                     playerConnection = playerConnection,
                     modifier = Modifier.onFocusChanged { state -> if (state.hasFocus) focusedItemIndex = 4 },
@@ -2428,7 +2430,66 @@ fun TvSearchScreen(
         }
     }
 
+    val searchGroups = if (query.isNotEmpty() && !isLoading) {
+        buildList {
+            fun <T : LocalItem> local(section: String, title: String, items: List<T>) {
+                searchGroup(section, title, items.take(5), { it.id }) { item, modifier ->
+                    TvSearchResultItem(
+                        item = item,
+                        onClick = { saveQueryToHistory(); handleSearchItemClick(context, item, playerConnection, navigator) },
+                        modifier = modifier,
+                    )
+                }?.let(::add)
+            }
+            fun <T : YTItem> online(section: String, title: String, items: List<T>) {
+                searchGroup(section, title, items, { it.id }) { item, modifier ->
+                    TvYTSearchResultItem(
+                        item = item,
+                        onClick = { saveQueryToHistory(); handleYTSearchItemClick(context, item, playerConnection, navigator) },
+                        modifier = modifier,
+                    )
+                }?.let(::add)
+            }
+
+            local("local-songs", "Local Songs", searchResults.localItems.filterIsInstance<Song>())
+            local("local-artists", "Local Artists", searchResults.localItems.filterIsInstance<Artist>())
+            local("local-albums", "Local Albums", searchResults.localItems.filterIsInstance<Album>())
+            local("local-playlists", "Local Playlists", searchResults.localItems.filterIsInstance<Playlist>())
+            val summary = searchResults.searchSummaryPage
+            if (summary != null && filter == null) {
+                val sections = tvFocusKeys("online-summary", summary.summaries.map { it.title })
+                summary.summaries.forEachIndexed { index, group ->
+                    online(sections[index].lazyKey, group.title, group.items.take(10))
+                }
+            } else {
+                online("online-songs", "YouTube Songs", searchResults.ytItems.filterIsInstance<SongItem>().take(5))
+                online("online-artists", "YouTube Artists", searchResults.ytItems.filterIsInstance<ArtistItem>().take(5))
+                online("online-albums", "YouTube Albums", searchResults.ytItems.filterIsInstance<AlbumItem>().take(5))
+                online("online-playlists", "YouTube Playlists", searchResults.ytItems.filterIsInstance<PlaylistItem>().take(5))
+            }
+        }
+    } else emptyList()
+    val searchListState = rememberLazyListState()
+    val fieldFocus = remember { FocusRequester() }
+    val visit = LocalTvFocusVisit.current
+    val saved = visit?.pending
+    var firstIndex = 3 // Search field, filters and first result heading.
+    searchGroups.forEach { group ->
+        restoreTvFocusGroup(group.section, group.rows.map { it.key }, searchListState, firstIndex)
+        firstIndex += group.rows.size + 1
+    }
+    LaunchedEffect(saved, isLoading, searchGroups.map { it.section }) {
+        if (saved != null && !isLoading && searchGroups.none { it.section == saved.key.section }) {
+            searchListState.scrollToItem(0)
+            if (visit.pending == saved) {
+                visit.cancel()
+                fieldFocus.requestFocus()
+            }
+        }
+    }
+
     LazyColumn(
+        state = searchListState,
         modifier = Modifier
             .fillMaxSize()
             .focusRequester(focusRequester ?: remember { FocusRequester() })
@@ -2454,15 +2515,14 @@ fun TvSearchScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                OutlinedTextField(
+                TvTextField(
                     value = query,
                     onValueChange = { newText ->
                         // Text arriving in one go (paste, or sent from a phone remote) can be a share link.
                         val pasted = newText.length - query.length > 1
                         if (!(pasted && openPlaylistLink(newText))) tvSearchViewModel.updateQuery(newText)
                     },
-                    label = { Text("Search") },
-                    singleLine = true,
+                    label = stringResource(R.string.search),
                     keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
                         imeAction = androidx.compose.ui.text.input.ImeAction.Search,
                     ),
@@ -2475,6 +2535,7 @@ fun TvSearchScreen(
                     ),
                     modifier = Modifier
                         .weight(1f)
+                        .focusRequester(fieldFocus)
                         .onFocusChanged { state -> if (state.hasFocus) focusedItemIndex = 0 }
                 )
                 var micFocused by remember { mutableStateOf(false) }
@@ -2591,201 +2652,24 @@ fun TvSearchScreen(
                 )
             }
 
-            // Show search results
-            val localSongs = searchResults.localItems.filterIsInstance<Song>().take(5)
-            val localArtists = searchResults.localItems.filterIsInstance<Artist>().take(5)
-            val localAlbums = searchResults.localItems.filterIsInstance<Album>().take(5)
-            val localPlaylists = searchResults.localItems.filterIsInstance<Playlist>().take(5)
-
-            var sectionIndex = 2 // Start after search bar(0) and filter chips(1)
-
-            // Local results sections
-            if (localSongs.isNotEmpty()) {
-                item(key = "local_songs_header_$sectionIndex") {
+            searchGroups.forEach { group ->
+                item(key = "heading:${group.section}") {
                     Text(
-                        text = "Local Songs",
+                        text = group.title,
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onBackground,
                     )
                 }
-                items(localSongs, key = { "local_song_${it.id}" }) { item ->
-                    TvSearchResultItem(
-                        item = item,
-                        onClick = { saveQueryToHistory(); handleSearchItemClick(context, item, playerConnection, navigator) },
-                        modifier = Modifier.onFocusChanged { state -> if (state.hasFocus) focusedItemIndex = 2 }
+                itemsIndexed(group.rows, key = { _, row -> row.key.lazyKey }) { index, row ->
+                    row.content(
+                        Modifier.tvFocusItem(row.key, index)
+                            .onFocusChanged { if (it.hasFocus) focusedItemIndex = 2 },
                     )
-                }
-                sectionIndex += 2
-            }
-
-            if (localArtists.isNotEmpty()) {
-                item(key = "local_artists_header_$sectionIndex") {
-                    Text(
-                        text = "Local Artists",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onBackground,
-                    )
-                }
-                items(localArtists, key = { "artist_${it.id}" }) { item ->
-                    TvSearchResultItem(
-                        item = item,
-                        onClick = { saveQueryToHistory(); handleSearchItemClick(context, item, playerConnection, navigator) },
-                        modifier = Modifier.onFocusChanged { state -> if (state.hasFocus) focusedItemIndex = sectionIndex + 1 }
-                    )
-                }
-                sectionIndex += 2
-            }
-
-            if (localAlbums.isNotEmpty()) {
-                item(key = "local_albums_header_$sectionIndex") {
-                    Text(
-                        text = "Local Albums",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onBackground,
-                    )
-                }
-                items(localAlbums, key = { "album_${it.id}" }) { item ->
-                    TvSearchResultItem(
-                        item = item,
-                        onClick = { saveQueryToHistory(); handleSearchItemClick(context, item, playerConnection, navigator) },
-                        modifier = Modifier.onFocusChanged { state -> if (state.hasFocus) focusedItemIndex = 2 }
-                    )
-                }
-                sectionIndex += 2
-            }
-
-            if (localPlaylists.isNotEmpty()) {
-                item(key = "local_playlists_header_$sectionIndex") {
-                    Text(
-                        text = "Local Playlists",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onBackground,
-                    )
-                }
-                items(localPlaylists, key = { "playlist_${it.id}" }) { item ->
-                    TvSearchResultItem(
-                        item = item,
-                        onClick = { saveQueryToHistory(); handleSearchItemClick(context, item, playerConnection, navigator) },
-                        modifier = Modifier.onFocusChanged { state -> if (state.hasFocus) focusedItemIndex = 2 }
-                    )
-                }
-                sectionIndex += 2
-            }
-
-            // YouTube results: use summary sections when available (filter == null), otherwise re-categorize
-            val searchSummaryPage = searchResults.searchSummaryPage
-            if (searchSummaryPage != null && filter == null) {
-                // Render YouTube sections with their original titles from the API
-                searchSummaryPage.summaries.forEach { summary ->
-                    item(key = "yt_section_header_${summary.title}_$sectionIndex") {
-                        Text(
-                            text = summary.title,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onBackground,
-                        )
-                    }
-                    items(
-                        items = summary.items.take(10),
-                        key = { "${summary.title}_${it.id}" }
-                    ) { item ->
-                        TvYTSearchResultItem(
-                            item = item,
-                            onClick = { saveQueryToHistory(); handleYTSearchItemClick(context, item, playerConnection, navigator) },
-                            modifier = Modifier.onFocusChanged { state -> if (state.hasFocus) focusedItemIndex = sectionIndex + 1 }
-                        )
-                    }
-                    sectionIndex += 2
-                }
-            } else {
-                // Fallback: re-categorize filtered results by type
-                val ytSongs = searchResults.ytItems.filterIsInstance<com.auramusic.innertube.models.SongItem>().take(5)
-                val ytArtists = searchResults.ytItems.filterIsInstance<com.auramusic.innertube.models.ArtistItem>().take(5)
-                val ytAlbums = searchResults.ytItems.filterIsInstance<com.auramusic.innertube.models.AlbumItem>().take(5)
-                val ytPlaylists = searchResults.ytItems.filterIsInstance<com.auramusic.innertube.models.PlaylistItem>().take(5)
-
-                if (ytSongs.isNotEmpty()) {
-                    item(key = "yt_songs_header_$sectionIndex") {
-                        Text(
-                            text = "YouTube Songs",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onBackground,
-                        )
-                    }
-                    items(ytSongs, key = { "song_${it.id}" }) { item ->
-                        TvYTSearchResultItem(
-                            item = item,
-                            onClick = { saveQueryToHistory(); handleYTSearchItemClick(context, item, playerConnection, navigator) },
-                            modifier = Modifier.onFocusChanged { state -> if (state.hasFocus) focusedItemIndex = 2 }
-                        )
-                    }
-                    sectionIndex += 2
-                }
-
-                if (ytArtists.isNotEmpty()) {
-                    item(key = "yt_artists_header_$sectionIndex") {
-                        Text(
-                            text = "YouTube Artists",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onBackground,
-                        )
-                    }
-                    items(ytArtists, key = { it.id ?: it.title }) { item ->
-                        TvYTSearchResultItem(
-                            item = item,
-                            onClick = { saveQueryToHistory(); handleYTSearchItemClick(context, item, playerConnection, navigator) },
-                            modifier = Modifier.onFocusChanged { state -> if (state.hasFocus) focusedItemIndex = 2 }
-                        )
-                    }
-                    sectionIndex += 2
-                }
-
-                if (ytAlbums.isNotEmpty()) {
-                    item(key = "yt_albums_header_$sectionIndex") {
-                        Text(
-                            text = "YouTube Albums",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onBackground,
-                        )
-                    }
-                    items(ytAlbums, key = { it.browseId ?: it.id }) { item ->
-                        TvYTSearchResultItem(
-                            item = item,
-                            onClick = { saveQueryToHistory(); handleYTSearchItemClick(context, item, playerConnection, navigator) },
-                            modifier = Modifier.onFocusChanged { state -> if (state.hasFocus) focusedItemIndex = 2 }
-                        )
-                    }
-                    sectionIndex += 2
-                }
-
-                if (ytPlaylists.isNotEmpty()) {
-                    item(key = "yt_playlists_header_$sectionIndex") {
-                        Text(
-                            text = "YouTube Playlists",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onBackground,
-                        )
-                    }
-                    items(ytPlaylists, key = { "ytplaylist_${it.id}" }) { item ->
-                        TvYTSearchResultItem(
-                            item = item,
-                            onClick = { saveQueryToHistory(); handleYTSearchItemClick(context, item, playerConnection, navigator) },
-                            modifier = Modifier.onFocusChanged { state -> if (state.hasFocus) focusedItemIndex = 2 }
-                        )
-                    }
-                    sectionIndex += 2
                 }
             }
 
-            if (searchResults.localItems.isEmpty() && searchResults.ytItems.isEmpty() && searchSummaryPage == null) {
+            if (searchGroups.isEmpty()) {
                 item(key = "no_results") {
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
@@ -2809,6 +2693,23 @@ fun TvSearchScreen(
             }
         }
     }
+}
+
+private data class TvSearchRow(val key: TvFocusKey, val content: @Composable (Modifier) -> Unit)
+private data class TvSearchGroup(val section: String, val title: String, val rows: List<TvSearchRow>)
+
+private fun <T> searchGroup(
+    section: String,
+    title: String,
+    items: List<T>,
+    id: (T) -> String,
+    content: @Composable (T, Modifier) -> Unit,
+): TvSearchGroup? {
+    if (items.isEmpty()) return null
+    val keys = tvFocusKeys(section, items.map(id))
+    return TvSearchGroup(section, title, items.mapIndexed { index, item ->
+        TvSearchRow(keys[index]) { modifier -> content(item, modifier) }
+    })
 }
 
 @Composable
@@ -3121,6 +3022,7 @@ fun SongRow(
     onSongClick: (Song) -> Unit,
     modifier: Modifier = Modifier,
     onItemFocused: ((FocusedItemInfo?) -> Unit)? = null,
+    focusSection: String = title,
 ) {
     Column(
         modifier = modifier,
@@ -3149,22 +3051,20 @@ fun SongRow(
                     )
             )
         }
-        LazyRow(
-            horizontalArrangement = Arrangement.spacedBy(24.dp),
+        TvShelf(
+            section = focusSection,
+            items = songs.distinctBy { it.id },
+            id = { it.id },
             modifier = Modifier.fillMaxWidth(),
-        ) {
-            items(
-                items = songs.distinctBy { it.song.id },
-                key = { it.song.id }
-            ) { song ->
+        ) { song, itemModifier ->
                 MediaCard(
                     title = song.song.title,
                     subtitle = song.artists.joinToString(", ") { it.name },
                     thumbnailUrl = song.song.thumbnailUrl,
                     onClick = { onSongClick(song) },
                     onFocusChanged = onItemFocused,
+                    modifier = itemModifier,
                 )
-            }
         }
     }
 }
@@ -3187,16 +3087,13 @@ fun MediaCard(
     description: String = "",
     subscriberCountText: String? = null,
     monthlyListenerCount: String? = null,
+    modifier: Modifier = Modifier,
 ) {
     val isFocusedState = remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val bringIntoViewRequester = remember { BringIntoViewRequester() }
-    val scale by animateFloatAsState(
-        targetValue = if (isFocusedState.value) 1.06f else 1f,
-        label = "tvCardScale",
-    )
     val borderColor = if (isFocusedState.value) {
-        MaterialTheme.colorScheme.primary
+        MaterialTheme.colorScheme.onSurface
     } else {
         Color.Transparent
     }
@@ -3223,12 +3120,8 @@ fun MediaCard(
         // Artist card: circular thumbnail with name below, no card surface
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier
+            modifier = modifier
                 .width(200.dp)
-                .graphicsLayer {
-                    scaleX = scale
-                    scaleY = scale
-                }
                 .bringIntoViewRequester(bringIntoViewRequester)
                 .onFocusChanged { focusState ->
                     isFocusedState.value = focusState.isFocused
@@ -3288,12 +3181,8 @@ fun MediaCard(
         val shape = RoundedCornerShape(12.dp)
         Surface(
             onClick = onClick,
-            modifier = Modifier
+            modifier = modifier
                 .width(200.dp)
-                .graphicsLayer {
-                    scaleX = scale
-                    scaleY = scale
-                }
                 .bringIntoViewRequester(bringIntoViewRequester)
                 .onFocusChanged { focusState ->
                     isFocusedState.value = focusState.isFocused
@@ -3332,13 +3221,10 @@ fun MediaCard(
                     }
                 }
                 Spacer(modifier = Modifier.height(8.dp))
-                Text(
-                    text = title,
+                TvFocusTitle(
+                    title = title,
+                    focused = isFocusedState.value,
                     style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
                 Text(
                     text = subtitle,
@@ -3353,7 +3239,14 @@ fun MediaCard(
 }
 
 @Composable
-fun LocalItemRow(title: String, localItems: List<LocalItem>, playerConnection: PlayerConnection?, modifier: Modifier = Modifier, onItemFocused: ((FocusedItemInfo?) -> Unit)? = null) {
+fun LocalItemRow(
+    title: String,
+    localItems: List<LocalItem>,
+    playerConnection: PlayerConnection?,
+    modifier: Modifier = Modifier,
+    onItemFocused: ((FocusedItemInfo?) -> Unit)? = null,
+    focusSection: String = title,
+) {
     val navigator = LocalTvNavigator.current
     // A video song is handed to the video pipeline, which takes a context. This row
     // used to send every song straight to the music queue, which is why a video
@@ -3388,28 +3281,12 @@ fun LocalItemRow(title: String, localItems: List<LocalItem>, playerConnection: P
                     )
             )
         }
-        LazyRow(
-            horizontalArrangement = Arrangement.spacedBy(24.dp),
+        TvShelf(
+            section = focusSection,
+            items = localItems.distinctBy { it.id },
+            id = { it.id },
             modifier = Modifier.fillMaxWidth(),
-        ) {
-            items(
-                items = localItems.distinctBy {
-                    when (it) {
-                        is Artist -> it.artist.id
-                        is Album -> it.album.id
-                        is Playlist -> it.playlist.id
-                        is Song -> it.song.id
-                    }
-                },
-                key = {
-                    when (it) {
-                        is Artist -> it.artist.id
-                        is Album -> it.album.id
-                        is Playlist -> it.playlist.id
-                        is Song -> it.song.id
-                    }
-                }
-            ) { item ->
+        ) { item, itemModifier ->
                 when (item) {
                     is Artist -> MediaCard(
                         title = item.artist.name,
@@ -3420,12 +3297,14 @@ fun LocalItemRow(title: String, localItems: List<LocalItem>, playerConnection: P
                         onFocusChanged = onItemFocused,
                         artistId = item.id.takeIf { item.artist.isYouTubeArtist },
                         subscriberCountText = item.artist.subscriberCountText,
+                        modifier = itemModifier,
                     )
                     is Album -> MediaCard(
                         title = item.album.title,
                         subtitle = item.artists.joinToString(", ") { it.name },
                         thumbnailUrl = item.album.thumbnailUrl,
                         onClick = { navigator.navigate(TvDestination.Album(item.id)) },
+                        modifier = itemModifier,
                         onFocusChanged = onItemFocused,
                     )
                     is Playlist -> MediaCard(
@@ -3433,6 +3312,7 @@ fun LocalItemRow(title: String, localItems: List<LocalItem>, playerConnection: P
                         subtitle = "${item.songCount} songs",
                         thumbnailUrl = item.thumbnails.firstOrNull(),
                         onClick = { navigator.navigate(TvDestination.Playlist(item.id)) },
+                        modifier = itemModifier,
                         onFocusChanged = onItemFocused,
                     )
                     is Song -> MediaCard(
@@ -3440,10 +3320,10 @@ fun LocalItemRow(title: String, localItems: List<LocalItem>, playerConnection: P
                         subtitle = item.artists.joinToString(", ") { it.name },
                         thumbnailUrl = item.song.thumbnailUrl,
                         onClick = { TvPlayback.playLibrarySong(rowContext, playerConnection, navigator, item) },
+                        modifier = itemModifier,
                         onFocusChanged = onItemFocused,
                     )
                 }
-            }
         }
     }
 }

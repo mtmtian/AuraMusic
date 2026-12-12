@@ -1,0 +1,68 @@
+/**
+ * Auramusic Project (C) 2026
+ * Licensed under GPL-3.0 | See git history for contributors
+ */
+
+package com.auramusic.app.ui.tv
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class TvInteractionTest {
+    @Test fun restoresSecondOccurrenceAfterReorder() {
+        val saved = TvFocusBookmark(tvFocusKeys("tracks", listOf("a", "b", "a"))[2], 2)
+        val reordered = tvFocusKeys("tracks", listOf("a", "a", "b"))
+        assertEquals(reordered[1], saved.targetIn(reordered))
+    }
+
+    @Test fun fallsBackToNextOrPreviousNeighbourInSameShelf() {
+        val saved = TvFocusBookmark(tvFocusKeys("tracks", listOf("a", "b", "c"))[1], 1)
+        val shortened = tvFocusKeys("tracks", listOf("a", "c"))
+        assertEquals(shortened[1], saved.targetIn(shortened))
+        assertEquals(shortened[0], saved.targetIn(shortened.take(1)))
+        assertNull(saved.targetIn(tvFocusKeys("different-shelf", listOf("c"))))
+    }
+
+    @Test fun remoteMovementCancelsLateRestore() {
+        val saved = TvFocusBookmark(TvFocusKey("tracks", "a", 0), 0)
+        val visit = TvFocusVisit(saved) {}
+        visit.cancel()
+        assertNull(visit.pending)
+    }
+
+    @Test fun successfulRestoreIsConsumedOnce() {
+        val saved = TvFocusBookmark(TvFocusKey("tracks", "a", 0), 0)
+        val visit = TvFocusVisit(saved) {}
+        visit.select(saved, saved.key)
+        visit.focused(saved)
+        assertNull(visit.pending)
+    }
+
+    @Test fun backDismissesOnlyTheHighestLayer() {
+        val layers = TvBackLayers(dialog = true, keyboard = true, panel = true, detail = true, tab = true)
+        assertEquals(TvBackStep.Dialog, layers.step())
+        assertEquals(TvBackStep.Keyboard, layers.copy(dialog = false).step())
+        assertEquals(TvBackStep.Panel, layers.copy(dialog = false, keyboard = false).step())
+        assertEquals(TvBackStep.Detail, TvBackLayers(detail = true, tab = true).step())
+        assertEquals(TvBackStep.Home, TvBackLayers(tab = true).step())
+        assertEquals(TvBackStep.Exit, TvBackLayers().step())
+    }
+
+    @Test fun seekIsRelativeAndStaysInsideTheCurrentItem() {
+        assertEquals(30_000L, tvSeekPosition(positionMs = 20_000, durationMs = 60_000, forward = true))
+        assertEquals(10_000L, tvSeekPosition(positionMs = 20_000, durationMs = 60_000, forward = false))
+        assertEquals(0L, tvSeekPosition(positionMs = 3_000, durationMs = 60_000, forward = false))
+        assertEquals(59_000L, tvSeekPosition(positionMs = 55_000, durationMs = 60_000, forward = true))
+        assertEquals(59_500L, tvSeekPosition(positionMs = 59_500, durationMs = 60_000, forward = true))
+        assertNull(tvSeekPosition(positionMs = 0, durationMs = -1, forward = true))
+    }
+
+    @Test fun onlyTheInitialMediaKeyDownCanInvokePlayback() {
+        assertTrue(isInitialTvPress(isDown = true, repeatCount = 0))
+        assertFalse(isInitialTvPress(isDown = true, repeatCount = 2))
+        assertFalse(isInitialTvPress(isDown = false, repeatCount = 0))
+    }
+}

@@ -1,0 +1,7 @@
+<resources>
+    <string name="tv_playback_position">Playback position. Press left or right to seek.</string>
+    <string name="tv_exit_title">Exit AuraMusic?</string>
+    <string name="tv_exit_message">Choose whether to keep the music playing in the background.</string>
+    <string name="tv_keep_playing">Keep playing</string>
+    <string name="tv_stop_and_exit">Stop and exit</string>
+</resources>

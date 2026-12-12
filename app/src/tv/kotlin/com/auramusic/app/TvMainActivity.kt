@@ -26,6 +26,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.lifecycleScope
  import com.auramusic.app.LocalDatabase
  import com.auramusic.app.LocalPlayerConnection
@@ -56,6 +58,7 @@ import com.auramusic.app.tv.TvRecommendationWorkScheduler
 import com.auramusic.app.ui.theme.DefaultThemeColor
 import com.auramusic.app.ui.screens.settings.DarkMode
 import com.auramusic.app.ui.tv.TvApp
+import com.auramusic.app.ui.tv.TvProjectorTheme
 import com.auramusic.app.utils.SyncUtils
 import com.auramusic.app.utils.dataStore
 import com.auramusic.app.utils.rememberEnumPreference
@@ -183,6 +186,10 @@ class TvMainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
+        if (BuildConfig.PROJECTOR_BUILD) {
+            WindowCompat.getInsetsController(window, window.decorView)
+                .hide(WindowInsetsCompat.Type.systemBars())
+        }
         TvRecommendationWorkScheduler.ensureScheduled(applicationContext)
         TvRecommendationHelper.scheduleUpdate(applicationContext)
         
@@ -254,9 +261,9 @@ class TvMainActivity : ComponentActivity() {
                       LocalDatabase provides database,
                       LocalPlayerConnection provides playerConnection
                   ) {
-                      TvApp(
-                          playerConnection = playerConnection,
-                      )
+                      TvProjectorTheme(pureBlack, fontScale / 1.15f * uiScale) {
+                          TvApp(playerConnection = playerConnection)
+                      }
                   }
               }
           }
