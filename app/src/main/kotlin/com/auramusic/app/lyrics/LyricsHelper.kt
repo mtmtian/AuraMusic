@@ -53,7 +53,7 @@ constructor(
      * list and return lyrics from the wrong provider.  We now resolve the
      * ordered, enabled provider list synchronously per call.
      */
-    suspend fun getLyrics(mediaMetadata: MediaMetadata): LyricsWithProvider {
+    suspend fun getLyrics(mediaMetadata: MediaMetadata, preferSynced: Boolean = false): LyricsWithProvider {
         currentLyricsJob?.cancel()
 
         val orderedProviders = resolveOrderedProviders()
@@ -62,7 +62,7 @@ constructor(
         // Only honour the in-memory cache when it actually matches the
         // currently-preferred provider, otherwise the user thinks they changed
         // priority but keeps seeing the old result.
-        cache.get(mediaMetadata.id)?.let { cached ->
+        cache.get(mediaMetadata.id)?.takeUnless { preferSynced }?.let { cached ->
             if (cached.lyrics != LYRICS_NOT_FOUND && cached.provider == preferredProviderName) {
                 Timber.tag(TAG).d("Returning cached lyrics from preferred provider ${cached.provider}")
                 return cached
@@ -87,6 +87,7 @@ constructor(
         Timber.tag(TAG).d("Searching lyrics for: '$cleanedTitle' by '$artistString'")
         Timber.tag(TAG).d("Enabled providers in order: ${enabledProviders.joinToString { it.name }}")
 
+        var plainFallback: LyricsWithProvider? = null
         val result = withTimeoutOrNull(MAX_LYRICS_FETCH_MS) {
             for (provider in enabledProviders) {
                 Timber.tag(TAG).d("Trying provider: ${provider.name}")
@@ -112,19 +113,24 @@ constructor(
                     val lyrics = providerResult.getOrNull()
                     if (!lyrics.isNullOrBlank() && lyrics != LYRICS_NOT_FOUND) {
                         Timber.tag(TAG).i("Got lyrics from ${provider.name}")
-                        return@withTimeoutOrNull LyricsWithProvider(lyrics, provider.name)
+                        val found = LyricsWithProvider(lyrics, provider.name)
+                        if (!preferSynced || LyricsUtils.parseLyrics(lyrics).any { it.text.isNotBlank() }) {
+                            return@withTimeoutOrNull found
+                        }
+                        if (plainFallback == null) plainFallback = found
+                    } else {
+                        Timber.tag(TAG).w("${provider.name} returned success with empty/NOT_FOUND body")
                     }
-                    Timber.tag(TAG).w("${provider.name} returned success with empty/NOT_FOUND body")
                 } else {
                     val errorMsg = providerResult?.exceptionOrNull()?.message ?: "timeout or no result"
                     Timber.tag(TAG).w("${provider.name} failed: $errorMsg")
                 }
             }
-            Timber.tag(TAG).w("All providers failed for '${mediaMetadata.title}'")
-            LyricsWithProvider(LYRICS_NOT_FOUND, PROVIDER_NONE)
-        } ?: LyricsWithProvider(LYRICS_NOT_FOUND, PROVIDER_NONE)
+            if (plainFallback == null) Timber.tag(TAG).w("All providers failed for '${mediaMetadata.title}'")
+            plainFallback
+        } ?: plainFallback ?: LyricsWithProvider(LYRICS_NOT_FOUND, PROVIDER_NONE)
 
-        if (result.lyrics != LYRICS_NOT_FOUND) {
+        if (!preferSynced && result.lyrics != LYRICS_NOT_FOUND) {
             cache.put(mediaMetadata.id, result)
         }
         return result

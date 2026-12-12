@@ -9,10 +9,13 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.Timeline
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.source.ShuffleOrder.DefaultShuffleOrder
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.auramusic.app.extensions.getQueueWindows
 import com.auramusic.app.playback.SleepTimer
+import com.auramusic.app.playback.swapTvSource
 import com.auramusic.app.ui.tv.seekToTvQueueWindow
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -29,6 +32,31 @@ import java.util.concurrent.TimeUnit
 
 @RunWith(AndroidJUnit4::class)
 class TvTransportInstrumentedTest {
+    @Test
+    fun attachingAndRetiringPictureKeepsPositionAndShuffleOrder() = withFixture { player, main ->
+        val factory = DefaultMediaSourceFactory(InstrumentationRegistry.getInstrumentation().targetContext)
+        main {
+            player.setShuffleOrder(DefaultShuffleOrder(intArrayOf(1, 0, 2), 99L))
+            player.shuffleModeEnabled = true
+            player.seekTo(1, 375L)
+            val original = player.getMediaItemAt(1)
+            val attached = original.buildUpon().build()
+            player.swapTvSource(1, factory.createMediaSource(attached))
+            assertTrue(player.currentMediaItem === attached)
+            assertEquals(375L, player.currentPosition)
+            assertEquals(0, player.nextMediaItemIndex)
+            player.seekToNext()
+            player.seekTo(120L)
+            player.swapTvSource(1, factory.createMediaSource(original))
+            assertEquals(3, player.mediaItemCount)
+            assertEquals("first", player.currentMediaItem?.mediaId)
+            assertEquals(120L, player.currentPosition)
+            assertEquals(2, player.nextMediaItemIndex)
+            assertTrue(player.getMediaItemAt(1) === original)
+            assertFalse(player.playWhenReady)
+        }
+    }
+
     @Test
     fun queueSelectionSkipsRepeatOneAndUnshuffleRestoresOrder() = withFixture { player, main ->
         main {

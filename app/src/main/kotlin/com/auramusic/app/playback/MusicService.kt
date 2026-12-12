@@ -74,6 +74,7 @@ import androidx.media3.exoplayer.audio.MediaCodecAudioRenderer
 import androidx.media3.exoplayer.audio.SilenceSkippingAudioProcessor
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.source.FilteringMediaSource
 import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.source.MergingMediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
@@ -1949,7 +1950,7 @@ class MusicService :
                 // Only replace the preloaded item when the hydrated queue contains the same song.
                 // Some YouTube responses resolve a radio/endpoint request with the next item as the
                 // current item; replacing unconditionally makes the tapped song appear to skip.
-                if (preloadIndex >= 0) {
+                if (preloadIndex >= 0 && currentTvVideo() == null) {
                     player.replaceMediaItem(player.currentMediaItemIndex, initialStatus.items[preloadIndex])
                 }
             } else {
@@ -2613,6 +2614,7 @@ class MusicService :
             Timber.d("onMediaItemTransition: Skipping - video source injection in progress")
             return
         }
+        retireTvVideoWhenLeaving(mediaItem)
         if (guestVideoActive.value) {
             // A guest video owns the player; none of the music-path bookkeeping (queue
             // paging, automix, cast) applies to it. The metadata still moves so anything
@@ -3192,6 +3194,11 @@ class MusicService :
             return
         }
         
+        currentTvVideo()?.let { attachment ->
+            removeTvVideo(attachment.mediaId)
+            return
+        }
+
         val mediaId = player.currentMediaItem?.mediaId
         Timber.tag(TAG).w(error, "Player error occurred for $mediaId: errorCode=${error.errorCode}, message=${error.message}, isVideoMode=$isVideoMode")
         
@@ -4463,6 +4470,95 @@ class MusicService :
         }
     }
 
+    private data class TvVideoAttachment(
+        val owner: ExoPlayer,
+        val mediaId: String,
+        val videoId: String,
+        val originalAudio: MediaItem,
+        val attachedItem: MediaItem,
+    )
+
+    private var tvVideoAttachment: TvVideoAttachment? = null
+    private var replacingTvSource = false
+
+    private fun currentTvVideo(): TvVideoAttachment? = tvVideoAttachment?.takeIf {
+        it.owner === player && player.currentMediaItem === it.attachedItem
+    }
+
+    internal fun currentTvVideoId(mediaId: String): String? =
+        currentTvVideo()?.takeIf { it.mediaId == mediaId }?.videoId
+
+    // The TV screen resolves a matched video first and calls this on the player's looper.
+    // The original music media source supplies the audio, metadata and timeline.
+    internal fun installTvVideo(
+        mediaId: String,
+        videoId: String,
+        stream: com.auramusic.auravideo.AuraVideo.VideoStreamSource,
+    ): Boolean {
+        val target = player.currentMediaItem ?: return false
+        if (guestVideoActive.value || isVideoMode || isAutomixing ||
+            target.mediaId != mediaId || player.playbackState == Player.STATE_ENDED
+        ) return false
+
+        val original = currentTvVideo()?.originalAudio ?: target
+        val (url, mimeType) = when (stream) {
+            is com.auramusic.auravideo.AuraVideo.VideoStreamSource.Single -> stream.url to stream.mimeType
+            is com.auramusic.auravideo.AuraVideo.VideoStreamSource.Merged -> stream.videoUrl to stream.videoMimeType
+        }
+        if (url.isBlank()) return false
+
+        val audioItem = original.buildUpon().build()
+        val audio = createMediaSourceFactory().createMediaSource(audioItem)
+        val picture = ProgressiveMediaSource.Factory(
+            com.auramusic.app.video.VideoPlayerSupport.createDataSourceFactory(this),
+            ExtractorsFactory { arrayOf(MatroskaExtractor(), FragmentedMp4Extractor(), Mp4Extractor()) },
+        ).createMediaSource(MediaItem.Builder().setUri(url).setMimeType(mimeType).build())
+        val source = MergingMediaSource(true, false, audio, FilteringMediaSource(picture, C.TRACK_TYPE_VIDEO))
+
+        secondaryPlayer?.let(::releaseAutomixWarmup)
+        tvVideoAttachment = TvVideoAttachment(player, mediaId, videoId, original, source.mediaItem)
+        replaceTvQueueSource(player.currentMediaItemIndex, source)
+        return true
+    }
+
+    internal fun removeTvVideo(mediaId: String) {
+        val attachment = currentTvVideo()?.takeIf { it.mediaId == mediaId } ?: return
+        scope.launch {
+            if (currentTvVideo() !== attachment) return@launch
+            tvVideoAttachment = null
+            restoreTvAudio(attachment)
+        }
+    }
+
+    private fun retireTvVideoWhenLeaving(item: MediaItem?) {
+        val attachment = tvVideoAttachment ?: return
+        if (attachment.owner === player && item === attachment.attachedItem) return
+        tvVideoAttachment = null
+        // Media3 dispatches the real item transition before we restore the old slot.
+        scope.launch { restoreTvAudio(attachment) }
+    }
+
+    private fun restoreTvAudio(attachment: TvVideoAttachment) {
+        if (attachment.owner !== player) return
+        val index = (0 until player.mediaItemCount).firstOrNull {
+            player.getMediaItemAt(it) === attachment.attachedItem
+        } ?: return
+        replaceTvQueueSource(index, createMediaSourceFactory().createMediaSource(attachment.originalAudio))
+    }
+
+    private fun replaceTvQueueSource(index: Int, source: MediaSource) {
+        val wasCurrent = player.currentMediaItemIndex == index
+        replacingTvSource = true
+        player.removeListener(sleepTimer)
+        try {
+            player.swapTvSource(index, source)
+        } finally {
+            player.addListener(sleepTimer)
+            replacingTvSource = false
+        }
+        if (wasCurrent && player.playbackState == Player.STATE_IDLE) player.prepare()
+    }
+
     private var isVideoMode = false
     private var currentVideoUrl: String? = null
     private var currentVideoSourceMediaId: String? = null
@@ -4474,6 +4570,7 @@ class MusicService :
     // silence into ten.
     private var videoSwitchMediaId: String? = null
     private var isInjectingVideoSource = false
+        get() = field || replacingTvSource
     val isInjectingVideoSourcePublic: Boolean get() = isInjectingVideoSource
     // TV builds hold playback until the video's first frame is rendered so the
     // next song's audio never starts before its video is visible. Cleared by the
@@ -5222,7 +5319,7 @@ class MusicService :
         newPosition: Player.PositionInfo,
         reason: Int
     ) {
-        if (reason == Player.DISCONTINUITY_REASON_SEEK) {
+        if (!replacingTvSource && reason == Player.DISCONTINUITY_REASON_SEEK) {
             scheduleAutomix()
         }
     }
@@ -5242,7 +5339,7 @@ class MusicService :
         // tears down video mode and can crash the app or leave a black video
         // surface on the phone. Video songs finish naturally and let
         // onMediaItemTransition handle the switch so SponsorBlock keeps working.
-        if (isVideoMode) {
+        if (isVideoMode || currentTvVideo() != null) {
             Timber.d("scheduleAutomix: Skipping automix while in video mode")
             return
         }
@@ -5378,7 +5475,7 @@ class MusicService :
      * secondary player already exists.
      */
     private fun warmUpAutomixPlayer(nextIndex: Int) {
-        if (secondaryPlayer != null || isAutomixing || isVideoMode) return
+        if (secondaryPlayer != null || isAutomixing || isVideoMode || currentTvVideo() != null) return
         if (!automixEnabled || player.repeatMode == REPEAT_MODE_ONE) return
 
         val outgoingMediaId = player.currentMediaItem?.mediaId ?: return
@@ -5430,7 +5527,7 @@ class MusicService :
         if (isAutomixing) return
         // Same guard as scheduleCrossfade: never crossfade a video-backed song —
         // the swap tears down video mode and leaves a black video surface.
-        if (isVideoMode) {
+        if (isVideoMode || currentTvVideo() != null) {
             Timber.d("startAutomix: Skipping automix while in video mode")
             return
         }

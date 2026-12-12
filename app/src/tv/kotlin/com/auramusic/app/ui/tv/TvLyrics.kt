@@ -43,16 +43,6 @@ import androidx.compose.ui.unit.dp
 import com.auramusic.app.lyrics.LyricsUtils
 import kotlinx.coroutines.launch
 
-internal enum class TvPlayerPanel { Media, Queue }
-
-internal fun tvPlayerPanel(
-    choice: TvPlayerPanel?,
-    prefersMedia: Boolean,
-    hasMedia: Boolean,
-): TvPlayerPanel =
-    if (hasMedia && (choice == TvPlayerPanel.Media || choice == null && prefersMedia)) TvPlayerPanel.Media
-    else TvPlayerPanel.Queue
-
 @Composable
 internal fun TvLyrics(
     lyrics: String,

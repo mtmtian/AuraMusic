@@ -91,11 +91,14 @@ class TvInteractionTest {
     }
 
     @Test fun lateLyricsRespectTheManualQueueChoice() {
-        assertEquals(TvPlayerPanel.Queue, tvPlayerPanel(null, prefersMedia = true, hasMedia = false))
-        assertEquals(TvPlayerPanel.Media, tvPlayerPanel(null, prefersMedia = true, hasMedia = true))
-        assertEquals(TvPlayerPanel.Queue, tvPlayerPanel(TvPlayerPanel.Queue, prefersMedia = true, hasMedia = true))
-        assertEquals(TvPlayerPanel.Queue, tvPlayerPanel(TvPlayerPanel.Media, prefersMedia = true, hasMedia = false))
-        assertEquals(TvPlayerPanel.Media, tvPlayerPanel(TvPlayerPanel.Media, prefersMedia = false, hasMedia = true))
+        val track = TvPlayerPresentation().trackChanged("current")
+        val loaded = track.lyricsResult(track.lyricsRequest, TvLyricsAvailability.Synced)
+        val queue = track.choose(TvContent.Queue)
+        assertEquals(TvContent.Queue, track.content)
+        assertEquals(TvContent.Lyrics, loaded.content)
+        assertEquals(TvContent.Queue, queue.lyricsResult(queue.lyricsRequest, TvLyricsAvailability.Synced).content)
+        assertEquals(TvContent.Queue, track.choose(TvContent.Lyrics).content)
+        assertEquals(TvContent.Lyrics, loaded.choose(TvContent.Queue).choose(TvContent.Lyrics).content)
     }
 
     @Test fun manualSkipMovesPastRepeatOneAndWrapsOnlyForRepeatAll() {

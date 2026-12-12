@@ -260,6 +260,7 @@ enum class TvSection(val label: Int) {
     // When the player screen is fullscreen the top bar is hidden entirely so
     // video/lyrics reach every edge of the display.
     var playerFullscreen by remember { mutableStateOf(false) }
+    var playerVideoVisible by remember { mutableStateOf(false) }
     val browseVideoQueue = if (guestVideoPlaying) videoUiState.tvQueue() else emptyList()
     val browseAudioQueue = if (guestVideoPlaying) emptyList() else windows
     val hasQueue = browseVideoQueue.isNotEmpty() || browseAudioQueue.isNotEmpty()
@@ -432,19 +433,23 @@ enum class TvSection(val label: Int) {
           if (isScreensaverActive) isScreensaverActive = false
           isDimmed = false
       }
-       LaunchedEffect(Unit) {
+       LaunchedEffect(isPlayingState, dimOnIdlePref, dimIdleTimeoutMs) {
           while (true) {
               delay(1000)
+              // A matching MV may be attached to an audio track whose metadata never changes.
+              if ((playerVideoVisible || playerFullscreen) && isPlayingState.value) {
+                  isDimmed = false
+                  isScreensaverActive = false
+                  lastInteraction.value = System.currentTimeMillis()
+                  continue
+              }
               val idleFor = System.currentTimeMillis() - lastInteraction.value
-              // Whatever is on screen - a shelf, a video, lyrics, nothing playing
-              // at all - dims the same way. It is the room going quiet, not the
-              // music.
               if (dimOnIdlePref && !isDimmed && !isScreensaverActive && idleFor > dimIdleTimeoutMs) {
                   isDimmed = true
               }
               val hasSong = currentSong != null || currentMediaMetadata != null
               val isVideoSong = currentMediaMetadata?.isVideoSong == true
-              if (hasSong && !isVideoSong && !isScreensaverActive &&
+              if (hasSong && !isVideoSong && !playerVideoVisible && !isScreensaverActive &&
                   System.currentTimeMillis() - lastInteraction.value > idleTimeoutMs
               ) {
                   isScreensaverActive = true
@@ -563,6 +568,10 @@ enum class TvSection(val label: Int) {
                              playerConnection = playerConnection,
                              isFullScreen = playerFullscreen,
                              onFullScreenChange = { playerFullscreen = it },
+                             onVideoVisibilityChange = {
+                                 playerVideoVisible = it
+                                 if (it) isScreensaverActive = false
+                             },
                          )
                          else -> {
                              if (!navigator.hasDetail) when (sectionState.value) {
@@ -1126,7 +1135,7 @@ fun TvHomeScreen(
                     onItemFocused = { focusedItem = it },
                     onYTItemClick = { item: YTItem ->
                        when (item) {
-                           is SongItem -> TvPlayback.playVideoOrSong(tvContext, playerConnection, navigator, item)
+                           is SongItem -> TvPlayback.playVideoOrSong(playerConnection, navigator, item)
                            is AlbumItem -> {
                                val browseId = item.browseId
                                if (browseId != null) {
@@ -1155,7 +1164,7 @@ fun TvHomeScreen(
                         title = stringResource(R.string.quick_picks),
                         focusSection = "quick_picks",
                         songs = quickPicks!!,
-                        onSongClick = { song: Song -> TvPlayback.playLibrarySong(tvContext, playerConnection, navigator, song) },
+                        onSongClick = { song: Song -> TvPlayback.playLibrarySong(playerConnection, navigator, song) },
                         onItemFocused = { focusedItem = it },
                         modifier = Modifier.onFocusChanged { state ->
                             if (state.hasFocus) focusedItemIndex = 2
@@ -1170,7 +1179,7 @@ fun TvHomeScreen(
                         title = stringResource(R.string.forgotten_favorites),
                         focusSection = "forgotten_favorites",
                         songs = forgottenFavorites!!,
-                        onSongClick = { song: Song -> TvPlayback.playLibrarySong(tvContext, playerConnection, navigator, song) },
+                        onSongClick = { song: Song -> TvPlayback.playLibrarySong(playerConnection, navigator, song) },
                         onItemFocused = { focusedItem = it },
                         modifier = Modifier.onFocusChanged { state ->
                             if (state.hasFocus) focusedItemIndex = 3
@@ -1292,7 +1301,7 @@ fun TvHomeScreen(
                         onItemFocused = { focusedItem = it },
                         onYTItemClick = { item: YTItem ->
                             when (item) {
-                                is SongItem -> TvPlayback.playVideoOrSong(tvContext, playerConnection, navigator, item)
+                                is SongItem -> TvPlayback.playVideoOrSong(playerConnection, navigator, item)
                                 is AlbumItem -> {
                                     val browseId = item.browseId
                                     if (browseId != null) {
@@ -1329,7 +1338,7 @@ fun TvHomeScreen(
                     onYTItemClick = { item: YTItem ->
                         when (item) {
                             is PlaylistItem -> navigator.navigate(TvDestination.Playlist(item.id))
-                            is SongItem -> TvPlayback.playVideoOrSong(tvContext, playerConnection, navigator, item)
+                            is SongItem -> TvPlayback.playVideoOrSong(playerConnection, navigator, item)
                             else -> {}
                         }
                     },
@@ -1630,9 +1639,9 @@ fun TvLibraryScreen(
                                     item.title, item.artists.joinToString(", ") { it.name }, item.thumbnailUrl,
                                     item.song.duration.takeIf { it > 0 }?.let { makeTimeString(it * 1000L) },
                                     item.id == current?.id, modifier.width(408.dp),
-                                ) { handleSearchItemClick(tvContext, item, playerConnection, navigator) }
+                                ) { handleSearchItemClick(item, playerConnection, navigator) }
                             } else {
-                                TvSearchLibraryTile(item, modifier) { handleSearchItemClick(tvContext, item, playerConnection, navigator) }
+                                TvSearchLibraryTile(item, modifier) { handleSearchItemClick(item, playerConnection, navigator) }
                             }
                         }
                     }
@@ -1758,7 +1767,7 @@ fun TvSearchScreen(
                     TvSearchResultItem(
                         item = item,
                         current = item.id == current?.id,
-                        onClick = { saveQueryToHistory(); handleSearchItemClick(context, item, playerConnection, navigator) },
+                        onClick = { saveQueryToHistory(); handleSearchItemClick(item, playerConnection, navigator) },
                         modifier = modifier,
                     )
                 }?.let(::add)
@@ -2125,13 +2134,12 @@ private fun TvYTSearchResultItem(item: YTItem, onClick: () -> Unit, modifier: Mo
 }
 
 fun handleSearchItemClick(
-    context: Context,
     item: LocalItem,
     playerConnection: PlayerConnection?,
     navigator: TvNavigator,
 ) {
     when (item) {
-        is Song -> TvPlayback.playLibrarySong(context, playerConnection, navigator, item, openVideo = false)
+        is Song -> TvPlayback.playLibrarySong(playerConnection, navigator, item)
         is Album -> navigator.navigate(TvDestination.Album(item.id))
         is Artist -> navigator.navigate(TvDestination.Artist(item.id))
         is Playlist -> navigator.navigate(TvDestination.Playlist(item.id))
@@ -2145,13 +2153,7 @@ fun handleYTSearchItemClick(
     navigator: TvNavigator,
 ) {
     when (item) {
-        is SongItem -> {
-            // Decided in the same place as every other shelf. Search went straight to
-            // the music queue, so a video found by searching arrived as sound first
-            // and a picture afterwards, if at all - while the same video found on an
-            // artist shelf opened as a video.
-            TvPlayback.playVideoOrSong(context, playerConnection, navigator, item, withRadio = true, openVideo = false)
-        }
+        is SongItem -> TvPlayback.playVideoOrSong(playerConnection, navigator, item)
                                 is AlbumItem -> {
                                     val browseId = item.browseId
                                     if (browseId != null) {
@@ -2168,9 +2170,7 @@ fun handleYTSearchItemClick(
         is PlaylistItem -> {
             navigator.navigate(TvDestination.Playlist(item.id))
         }
-        is EpisodeItem -> {
-            playerConnection?.playQueue(YouTubeQueue(WatchEndpoint(videoId = item.id)))
-        }
+        is EpisodeItem -> TvPlayback.playYtItem(context, playerConnection, navigator, item)
         is PodcastItem -> {
             item.id?.let { podcastId ->
                 navigator.navigate(TvDestination.Playlist(podcastId))
@@ -2277,12 +2277,6 @@ fun LocalItemRow(
     focusSection: String = title,
 ) {
     val navigator = LocalTvNavigator.current
-    // A video song is handed to the video pipeline, which takes a context. This row
-    // used to send every song straight to the music queue, which is why a video
-    // reached from Keep listening arrived as sound first - while the same video
-    // reached from an artist shelf opened as one.
-    val rowContext = LocalContext.current
-
     Column(
         modifier = modifier,
         verticalArrangement = Arrangement.spacedBy(16.dp)
@@ -2348,7 +2342,7 @@ fun LocalItemRow(
                         title = item.song.title,
                         subtitle = item.artists.joinToString(", ") { it.name },
                         thumbnailUrl = item.song.thumbnailUrl,
-                        onClick = { TvPlayback.playLibrarySong(rowContext, playerConnection, navigator, item) },
+                        onClick = { TvPlayback.playLibrarySong(playerConnection, navigator, item) },
                         modifier = itemModifier,
                         onFocusChanged = onItemFocused,
                     )

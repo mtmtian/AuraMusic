@@ -7,6 +7,9 @@
     <string name="tv_home_unavailable">Could not load recommendations</string>
     <string name="tv_enter_fullscreen">Enter fullscreen</string>
     <string name="tv_video">Video</string>
+    <string name="tv_player_content">Player view</string>
+    <string name="tv_exit_fullscreen">Exit fullscreen</string>
+    <string name="tv_video_quality_unavailable">%1$s is unavailable for this video</string>
     <string name="tv_library_empty">Your library is empty</string>
     <string name="tv_loading">Loading…</string>
     <string name="tv_playback">Playback</string>
