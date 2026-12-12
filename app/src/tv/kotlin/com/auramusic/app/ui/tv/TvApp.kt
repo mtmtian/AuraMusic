@@ -115,6 +115,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -125,6 +126,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -222,8 +224,15 @@ enum class TvSection(val label: Int) {
  * - Initial focus is requested on the navigation bar so the user can start
  *   navigating immediately without a touchscreen.
  */
+ @OptIn(ExperimentalComposeUiApi::class)
  @Composable
  fun TvApp(playerConnection: PlayerConnection?) {
+     val windowInfo = LocalWindowInfo.current
+     val inputMode = LocalInputModeManager.current
+     LaunchedEffect(windowInfo, inputMode) {
+         snapshotFlow { windowInfo.isWindowFocused }.first { it }
+         if (inputMode.inputMode == InputMode.Touch) inputMode.requestInputMode(InputMode.Keyboard)
+     }
      val sectionState = remember { mutableStateOf<TvSection>(TvSection.HOME) }
      val navigator = rememberTvNavigator()
      val currentDestination = navigator.current
@@ -812,7 +821,8 @@ private fun TvTopBar(
     onNavigateDown: () -> Unit,
 ) {
     val visit = LocalTvFocusVisit.current
-    val windowFocused = LocalWindowInfo.current.isWindowFocused
+    val windowFocused = LocalWindowInfo.current.isWindowFocused &&
+        LocalInputModeManager.current.inputMode == InputMode.Keyboard
     var initialFocusGranted by remember(visit) { mutableStateOf(false) }
     LaunchedEffect(visit, windowFocused) {
         if (windowFocused && !initialFocusGranted && acquireInitialFocus &&
@@ -995,7 +1005,8 @@ fun TvHomeScreen(
     }
     restoreTvShelfPosition(shelves, homeListState, ready = !isLoading && !isRefreshing)
     val hasCards = shelves.any { it != "refresh" }
-    val windowFocused = LocalWindowInfo.current.isWindowFocused
+    val windowFocused = LocalWindowInfo.current.isWindowFocused &&
+        LocalInputModeManager.current.inputMode == InputMode.Keyboard
     var initialCardFocused by remember(visit) { mutableStateOf(false) }
     LaunchedEffect(windowFocused, hasCards, isLoading, playerConnection != null, visit) {
         if (!windowFocused || initialCardFocused || visit?.pending != null || visit?.usedRemote == true) {
