@@ -155,7 +155,7 @@ import androidx.compose.ui.res.stringResource
      painter: androidx.compose.ui.graphics.painter.Painter? = null,
      contentDescription: String,
      size: androidx.compose.ui.unit.Dp = 36.dp,
-     tint: Color = Color.White,
+     tint: Color = MaterialTheme.colorScheme.onSurface,
      focusRequester: FocusRequester? = null,
      modifier: Modifier = Modifier,
      onFocused: () -> Unit = {},
@@ -605,9 +605,10 @@ fun TvPlayerScreen(
     // restarts the hide timer.
     var controlsVisible by remember { mutableStateOf(true) }
     var wakeTick by remember { mutableStateOf(0) }
-    LaunchedEffect(isFullScreen, wakeTick) {
+    LaunchedEffect(isFullScreen, wakeTick, fullscreenQueueOpen, videoQualityPanelOpen, subtitlePanelOpen) {
         if (!isFullScreen) return@LaunchedEffect
         controlsVisible = true
+        if (fullscreenQueueOpen || videoQualityPanelOpen || subtitlePanelOpen) return@LaunchedEffect
         delay(5000)
         if (effectiveIsPlaying()) controlsVisible = false
     }
@@ -1179,12 +1180,12 @@ fun TvPlayerScreen(
                             Text(
                                 text = makeTimeString(currentPosition),
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = Color.White.copy(alpha = 0.8f),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                             Text(
                                 text = makeTimeString(duration),
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = Color.White.copy(alpha = 0.8f),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
                     }
@@ -1262,11 +1263,11 @@ fun TvPlayerScreen(
                             contentDescription = stringResource(if (if (guestVideoActive) videoQueueShuffled else audioShuffled) R.string.action_shuffle_on else R.string.action_shuffle_off),
                             tint = if (guestVideoActive) {
                                 if (videoQueueShuffled) MaterialTheme.colorScheme.primary
-                                else Color.White.copy(alpha = 0.7f)
+                                else MaterialTheme.colorScheme.onSurfaceVariant
                             } else if (audioShuffled) {
                                 MaterialTheme.colorScheme.primary
                             } else {
-                                Color.White.copy(alpha = 0.7f)
+                                MaterialTheme.colorScheme.onSurfaceVariant
                             },
                             size = secondaryControlSize,
                         )
@@ -1293,7 +1294,7 @@ fun TvPlayerScreen(
                                 else -> R.string.repeat_mode_off
                             }),
                             tint = if (repeatMode != androidx.media3.common.Player.REPEAT_MODE_OFF)
-                                MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.7f),
+                                MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                             size = secondaryControlSize,
                         )
 
@@ -1318,7 +1319,7 @@ fun TvPlayerScreen(
                             },
                             painter = painterResource(R.drawable.radio),
                             contentDescription = context.getString(R.string.start_radio),
-                            tint = Color.White.copy(alpha = 0.7f),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             size = secondaryControlSize,
                         )
 
@@ -1348,7 +1349,7 @@ fun TvPlayerScreen(
                             onClick = { pc?.toggleLike() },
                             painter = painterResource(if (isLiked) R.drawable.favorite else R.drawable.favorite_border),
                             contentDescription = if (isLiked) "Remove from liked songs" else "Add to liked songs",
-                            tint = if (isLiked) MaterialTheme.colorScheme.error else Color.White.copy(alpha = 0.7f),
+                            tint = if (isLiked) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                             size = secondaryControlSize,
                         )
                     }
@@ -1386,7 +1387,10 @@ fun TvPlayerScreen(
                                 lyrics, currentPosition, Modifier.fillMaxSize(), tabsFocus = mediaTabFocus,
                             )
                             else -> LazyColumn(
-                                Modifier.onFocusChanged { splitQueueFocused = it.hasFocus }.focusGroup(),
+                                Modifier.onFocusChanged {
+                                    splitQueueFocused = it.hasFocus
+                                    if (it.hasFocus) chosenPanel = TvPlayerPanel.Queue
+                                }.focusGroup(),
                                 state = splitQueueListState, verticalArrangement = Arrangement.spacedBy(3.dp),
                             ) {
                                 if (guestVideoActive) {

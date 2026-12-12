@@ -549,9 +549,10 @@ enum class TvSection(val label: Int) {
                    LaunchedEffect(focusVisit) {
                        if (currentDestination !is TvDestination.Player) playerFullscreen = false
                        if (currentDestination != TvDestination.Player && returnToMini && showMiniPlayer) {
-                           returnToMini = false
-                           focusVisit.cancel()
+                           focusVisit.noteInput()
+                           androidx.compose.runtime.withFrameNanos { }
                            miniFocusRequester.requestFocus()
+                           returnToMini = false
                            return@LaunchedEffect
                        }
                        if (focusVisit.pending != null) return@LaunchedEffect
@@ -717,6 +718,7 @@ enum class TvSection(val label: Int) {
                          showQueue = hasQueue,
                          topBarFocus = topBarFocusRequester,
                          miniFocus = miniFocusRequester,
+                         acquireInitialFocus = !returnToMini,
                          queueFocus = queueFocusRequester,
                          onFocusChanged = { focusTopBar = it },
                          onOpenPlayer = {
@@ -798,6 +800,7 @@ private fun TvTopBar(
     showQueue: Boolean,
     topBarFocus: FocusRequester,
     miniFocus: FocusRequester,
+    acquireInitialFocus: Boolean,
     queueFocus: FocusRequester,
     onFocusChanged: (Boolean) -> Unit,
     onOpenPlayer: () -> Unit,
@@ -808,7 +811,7 @@ private fun TvTopBar(
 ) {
     val visit = LocalTvFocusVisit.current
     LaunchedEffect(section) {
-        if (visit?.pending == null) runCatching { topBarFocus.requestFocus() }
+        if (acquireInitialFocus && visit?.pending == null) topBarFocus.requestFocus()
     }
     BoxWithConstraints(
         Modifier.fillMaxWidth().height(TvSpacing.barHeight)
@@ -2472,7 +2475,7 @@ private data class TvSettingEntry(
      val (darkMode, onDarkModeChange) = rememberEnumPreference(DarkModeKey, DarkMode.AUTO)
       val (selectedFont, onSelectedFontChange) = rememberEnumPreference(
           com.auramusic.app.constants.SelectedFontKey,
-          com.auramusic.app.ui.screens.settings.AppFont.DEFAULT,
+          com.auramusic.app.ui.screens.settings.AppFont.MANROPE,
       )
       val (fontScale, onFontScaleChange) = rememberPreference(FontScaleKey, defaultValue = 1.15f)
       val (fontBoldness, onFontBoldnessChange) = rememberPreference(FontBoldnessKey, defaultValue = 0f)
