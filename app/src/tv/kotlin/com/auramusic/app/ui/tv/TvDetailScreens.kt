@@ -172,11 +172,11 @@ fun TvAlbumDetailScreen(albumId: String, playerConnection: PlayerConnection?, on
         }
     }
 
-    val displaySongs = if (localSongs.isNotEmpty()) {
+    val displaySongs = visibleTvTracks(if (localSongs.isNotEmpty()) {
         localSongs.map { DisplaySong.LocalSong(it) }
     } else {
         ytSongs.value?.map { DisplaySong.YouTubeSong(it) } ?: emptyList()
-    }
+    })
 
     val displayTitle = localAlbum?.album?.title ?: ytAlbum.value?.title ?: "Album"
     val displaySubtitle = localAlbum?.artists?.joinToString(", ") { it.name } ?: ytAlbum.value?.artists?.joinToString(", ") { it.name }.orEmpty()
@@ -296,9 +296,9 @@ fun TvArtistDetailScreen(artistId: String, playerConnection: PlayerConnection?, 
     }
 
     val page = ytArtistPage.value
-    val tracks = localSongs.map { DisplaySong.LocalSong(it) } + ytSongs
+    val tracks = visibleTvTracks(localSongs.map { DisplaySong.LocalSong(it) } + ytSongs
         .filterNot { remote -> localSongs.any { it.id == remote.id } }
-        .map { DisplaySong.YouTubeSong(it) }
+        .map { DisplaySong.YouTubeSong(it) })
     val context = LocalContext.current
     val sections = page?.sections.orEmpty().filter { section ->
         (section.items.firstOrNull() as? SongItem)?.album == null
@@ -376,13 +376,13 @@ fun TvArtistDetailScreen(artistId: String, playerConnection: PlayerConnection?, 
             }
     }
 
-    val displaySongs = if (remoteLikes.isNotEmpty()) {
+    val displaySongs = visibleTvTracks(if (remoteLikes.isNotEmpty()) {
         remoteLikes.map { DisplaySong.YouTubeSong(it) }
     } else if (localSongs.isNotEmpty()) {
         localSongs.map { DisplaySong.LocalSong(it) }
     } else {
         ytSongs.value?.map { DisplaySong.YouTubeSong(it) } ?: emptyList()
-    }
+    })
 
     val displayTitle = if (isLikedMusic) {
         stringResource(R.string.liked_songs)
@@ -625,6 +625,12 @@ private fun SongRowItem(
         displaySong.title, displaySong.artists, displaySong.thumbnailUrl, displaySong.duration, isCurrent,
         modifier, index, displaySong.explicit, onClick,
     )
+}
+
+@Composable
+private fun visibleTvTracks(items: List<DisplaySong>): List<DisplaySong> {
+    val session = LocalTvCatalog.current?.session ?: return emptyList()
+    return items.filter(session::visible)
 }
 
 private fun PlayerConnection?.playAll(

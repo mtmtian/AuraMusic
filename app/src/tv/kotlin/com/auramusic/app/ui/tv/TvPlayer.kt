@@ -277,7 +277,7 @@ fun TvPlayerScreen(
 ) {
     val pc = playerConnection ?: LocalPlayerConnection.current
     val player by pc?.service?.playerFlow?.collectAsState() ?: remember { mutableStateOf(null) }
-    val audioPlaying by pc?.isPlaying?.collectAsState() ?: remember { mutableStateOf(false) }
+    val audioPlaying = tvActuallyPlaying(player)
     val playbackError by pc?.error?.collectAsState() ?: remember { mutableStateOf(null) }
     val retryable = playbackError != null
     val song by pc?.currentSong?.collectAsState(initial = null) ?: remember { mutableStateOf(null) }
@@ -456,7 +456,8 @@ fun TvPlayerScreen(
     val seek: (Boolean) -> Unit = { forward -> player?.seekWithinTvItem(forward) }
     val skip: (Boolean) -> Unit = { forward -> pc?.let { TvPlayback.skip(it, forward) } }
     val togglePlay: () -> Unit = {
-        if (retryable) pc?.play() else pc?.togglePlayPause()
+        if (retryable || player?.playbackState == Player.STATE_ENDED) pc?.let(TvPlayback::resumeSelected)
+        else pc?.togglePlayPause()
     }
     val onSelectWindow: (Timeline.Window, Boolean) -> Unit = { window, current ->
         if (current) togglePlay() else player?.seekToTvQueueWindow(window.uid)

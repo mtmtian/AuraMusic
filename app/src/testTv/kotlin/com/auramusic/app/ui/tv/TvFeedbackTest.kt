@@ -6,6 +6,7 @@ import com.auramusic.innertube.models.AlbumItem
 import com.auramusic.innertube.models.SongItem
 import com.auramusic.innertube.models.response.BrowseResponse
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -138,6 +139,37 @@ class TvFeedbackTest {
         assertEquals(listOf(.68f, .78f, .88f, 1f, .88f, .78f, .68f),
             (0..6).map { tvSplitLineAlpha(it, 3) })
         assertEquals(.88f, tvSplitLineAlpha(0, -1))
+    }
+
+    @Test fun missingContinuationArraysAreNotEmptyLists() {
+        for (name in listOf("sectionListContinuation", "gridContinuation", "musicPlaylistShelfContinuation", "musicShelfContinuation")) {
+            val unexpected = json.parseToJsonElement(
+                """{"responseContext":{},"continuationContents":{"$name":{"unknown":[]}}}""",
+            ).jsonObject
+            assertTrue(runCatching { unexpected.tvResponse() }.isFailure)
+        }
+        val empty = json.parseToJsonElement(
+            """{"responseContext":{},"continuationContents":{"gridContinuation":{"items":[]}}}""",
+        ).jsonObject
+        assertTrue(empty.tvResponse().libraryRows(TvFeed.Albums).rows.single().items.isEmpty())
+    }
+
+    @Test fun likedPlaylistDoesNotFollowAdjacentRecommendations() {
+        val next = """[{"nextContinuationData":{"continuation":"recommendations"}}]"""
+        val page = response(""""contents":{"sectionListRenderer":{"contents":[
+            {"musicPlaylistShelfRenderer":{"contents":[]}},
+            {"musicShelfRenderer":{"contents":[],"continuations":$next}}
+        ],"continuations":$next}}""").libraryRows(TvFeed.Likes)
+        assertNull(page.next)
+        assertTrue(page.rows.single().items.isEmpty())
+    }
+
+    @Test fun detailIndexUsesVisibleSongs() {
+        val session = TvSession(preferencesOf(HideExplicitKey to true, HideVideoSongsKey to true))
+        val song = SongItem("a", "A", emptyList(), thumbnail = "fixture")
+        val tracks = listOf(song.copy(id = "x", explicit = true),
+            song.copy(id = "video", musicVideoType = "MUSIC_VIDEO_TYPE_OMV"), song, song.copy(id = "b"))
+        assertEquals(listOf("a","b"), tracks.map { DisplaySong.YouTubeSong(it) }.filter(session::visible).map { it.id })
     }
 
     @Test fun measuredLineCenteredWithEdgePaddingAndVariableHeights() {

@@ -10,6 +10,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.media3.common.Player
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.auramusic.app.R
@@ -22,6 +23,21 @@ import kotlinx.coroutines.*
 
 internal const val TV_BROWSE_IDLE_MS = 25_000L
 internal const val TV_SPLIT_IDLE_MS = 6_000L
+
+// playWhenReady can stay true throughout an error, a stalled load or a suppressed audio focus.
+@Composable
+internal fun tvActuallyPlaying(player: Player?): Boolean {
+    var playing by remember(player) { mutableStateOf(player?.isPlaying == true) }
+    DisposableEffect(player) {
+        val observer = object : Player.Listener {
+            override fun onIsPlayingChanged(isPlaying: Boolean) { playing = isPlaying }
+        }
+        player?.addListener(observer)
+        playing = player?.isPlaying == true
+        onDispose { player?.removeListener(observer) }
+    }
+    return playing
+}
 
 @Composable
 internal fun TvPlaybackWindow(playing: Boolean): Boolean {

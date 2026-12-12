@@ -16,6 +16,11 @@ import com.auramusic.innertube.pages.LibraryPage
 import com.auramusic.innertube.pages.PlaylistPage
 import com.auramusic.innertube.pages.RelatedPage
 import com.auramusic.innertube.utils.parseCookieString
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.decodeFromJsonElement
+import kotlinx.serialization.json.jsonObject
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -45,6 +50,11 @@ internal class TvSession(p: Preferences) {
     // App observes these fields independently. Don't issue a request with a previous channel.
     fun ready() = YouTube.cookie.orEmpty() == cookie.orEmpty() && YouTube.oauthToken == token &&
         YouTube.dataSyncId == channel && (visitor == null || YouTube.visitorData == visitor)
+
+    fun visible(track: DisplaySong) = (!explicit || !track.explicit) && (!video || when (track) {
+        is DisplaySong.LocalSong -> track.song.song.isVideo
+        is DisplaySong.YouTubeSong -> track.songItem.isVideoSong
+    })
 
     fun filterLocal(items: List<Song>) = items.filterLocalExplicit(explicit).filterLocalVideos(video)
 
@@ -82,7 +92,7 @@ internal class TvCatalog(val session: TvSession, private val scope: CoroutineSco
     private suspend fun request(feed: TvFeed, next: String?): TvPage {
         suspend fun fetch(id: String): TvPage {
             check(session.ready())
-            val response = YouTube.tvBrowse(id, next, session.authenticated(feed))
+            val response = YouTube.tvBrowse(id, next, session.authenticated(feed)).tvResponse()
             return if (feed == TvFeed.Home) response.homeRows() else response.libraryRows(feed)
         }
         // Do not treat the general library (FEmusic_liked_videos) as likes.
@@ -100,7 +110,7 @@ internal class TvCatalog(val session: TvSession, private val scope: CoroutineSco
         val old = get(feed)
         if (old.loading || more && old.next == null || !more && old.loaded && !refresh) return
         val start = if (more) old else TvFeedState()
-        feeds[feed] = old.copy(loading = true, failed = false)
+        feeds[feed] = start.copy(loading = true, failed = false)
         scope.launch {
             try {
                 val result = withTimeoutOrNull(25_000L) {
@@ -114,11 +124,11 @@ internal class TvCatalog(val session: TvSession, private val scope: CoroutineSco
                         }))
                     }
                 }
-                feeds[feed] = result ?: old.copy(failed = true)
+                feeds[feed] = result ?: start.copy(failed = true)
             } catch (cancel: CancellationException) {
                 throw cancel
             } catch (_: Exception) {
-                feeds[feed] = old.copy(failed = true)
+                feeds[feed] = start.copy(failed = true)
             }
         }
     }
@@ -159,6 +169,36 @@ private fun kotlinx.coroutines.flow.Flow<Preferences>.distinctUntilChangedBySess
             listOf(YtmSyncKey, UseLoginForBrowse, HideExplicitKey, HideVideoSongsKey).all { a[it] == b[it] }
     }
 
+private val tvJson = Json { ignoreUnknownKeys = true; explicitNulls = false }
+
+// Shared response classes default missing arrays to empty. Validate before decoding so
+// a changed wire format cannot turn a partial library into a successful final page.
+internal fun JsonObject.tvResponse(): BrowseResponse {
+    val continuation = get("continuationContents") as? JsonObject
+    fun requireList(parent: JsonObject?, field: String) {
+        if (parent != null) check(parent[field] is JsonArray)
+    }
+    val sections = continuation?.get("sectionListContinuation") as? JsonObject
+    requireList(sections, "contents")
+    requireList(continuation?.get("gridContinuation") as? JsonObject, "items")
+    requireList(continuation?.get("musicPlaylistShelfContinuation") as? JsonObject, "contents")
+    requireList(continuation?.get("musicShelfContinuation") as? JsonObject, "contents")
+    val first = get("contents") as? JsonObject
+    val twoColumn = first?.get("twoColumnBrowseResultsRenderer") as? JsonObject
+    val secondary = twoColumn?.get("secondaryContents") as? JsonObject
+    val singleColumn = first?.get("singleColumnBrowseResultsRenderer") as? JsonObject
+    val tabs = singleColumn?.get("tabs") as? JsonArray
+    val tab = (tabs?.firstOrNull() as? JsonObject)?.get("tabRenderer") as? JsonObject
+    val tabContent = tab?.get("content") as? JsonObject
+    for (source in listOfNotNull(first, secondary, tabContent, sections)) {
+        val list = source["sectionListRenderer"] as? JsonObject ?: source
+        (list["contents"] as? JsonArray)?.forEach {
+            requireList(it.jsonObject["musicPlaylistShelfRenderer"] as? JsonObject, "contents")
+        }
+    }
+    return tvJson.decodeFromJsonElement(this)
+}
+
 private fun BrowseResponse.sections() =
     contents?.twoColumnBrowseResultsRenderer?.secondaryContents?.sectionListRenderer
         ?: contents?.singleColumnBrowseResultsRenderer?.tabs?.firstOrNull()?.tabRenderer?.content?.sectionListRenderer
@@ -198,8 +238,9 @@ internal fun BrowseResponse.libraryRows(feed: TvFeed): TvPage {
     val cards = grids.flatMap { it.items } + more?.gridContinuation?.items.orEmpty()
     // Preserve all playlist sections and appended actions. A separate recommendations
     // shelf beside a playlist is not part of the user's liked songs.
+    val playlistPage = playlists.isNotEmpty() || more?.musicPlaylistShelfContinuation != null
     val entries = playlists.flatMap { it.contents } + more?.musicPlaylistShelfContinuation?.contents.orEmpty() +
-        (if (playlists.isEmpty() && more?.musicPlaylistShelfContinuation == null)
+        (if (!playlistPage)
             shelves.flatMap { it.contents.orEmpty() } else emptyList()) + actions.flatten()
     val items = cards.mapNotNull { card ->
         card.musicTwoRowItemRenderer?.let {
@@ -222,13 +263,16 @@ internal fun BrowseResponse.libraryRows(feed: TvFeed): TvPage {
             else -> false
         }
     }
-    val next = actions.flatten().getContinuation() ?: entries.getContinuation()
-        ?: grids.firstNotNullOfOrNull { it.continuations?.getContinuation() }
-        ?: more?.gridContinuation?.continuations?.getContinuation()
-        ?: playlists.firstNotNullOfOrNull { it.continuations?.getContinuation() }
-        ?: more?.musicPlaylistShelfContinuation?.continuations?.getContinuation()
-        ?: shelves.firstNotNullOfOrNull { it.continuations?.getContinuation() }
-        ?: more?.sectionListContinuation?.continuations?.getContinuation() ?: first?.continuations?.getContinuation()
+    val next = actions.flatten().getContinuation() ?: entries.getContinuation() ?: when {
+        playlistPage -> playlists.firstNotNullOfOrNull { it.continuations?.getContinuation() }
+            ?: more?.musicPlaylistShelfContinuation?.continuations?.getContinuation()
+        grids.isNotEmpty() || more?.gridContinuation != null ->
+            grids.firstNotNullOfOrNull { it.continuations?.getContinuation() }
+                ?: more?.gridContinuation?.continuations?.getContinuation()
+        else -> shelves.firstNotNullOfOrNull { it.continuations?.getContinuation() }
+            ?: if (feed == TvFeed.Likes) null else more?.sectionListContinuation?.continuations?.getContinuation()
+                ?: first?.continuations?.getContinuation()
+    }
     check(valid.isNotEmpty() || cards.isEmpty() && entries.all { it.continuationItemRenderer != null } &&
         (entries.isEmpty() || next != null))
     return TvPage(listOf(TvShelfData(feed.name, valid)), next)

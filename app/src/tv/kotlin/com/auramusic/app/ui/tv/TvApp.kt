@@ -363,10 +363,9 @@ enum class TvSection(val label: Int) {
           )
       }
 
-      val playbackState by playerConnection?.playbackState?.collectAsState()
-          ?: remember { mutableStateOf(androidx.media3.common.Player.STATE_IDLE) }
-      val playing = if (guestVideoPlaying) videoUiState.isPlaying else
-          isPlayingState.value && playbackState != androidx.media3.common.Player.STATE_IDLE
+      val activePlayer by playerConnection?.service?.playerFlow?.collectAsState()
+          ?: remember { mutableStateOf(null) }
+      val playing = if (guestVideoPlaying) videoUiState.isPlaying else tvActuallyPlaying(activePlayer)
       val resumed = TvPlaybackWindow(playing)
       val idleEligible = resumed && playing && !guestVideoPlaying && currentMediaMetadata != null &&
           !navigator.hasDetail && sectionState.value in listOf(TvSection.HOME, TvSection.LIBRARY) &&

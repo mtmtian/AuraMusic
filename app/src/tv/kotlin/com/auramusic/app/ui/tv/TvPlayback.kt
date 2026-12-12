@@ -76,9 +76,16 @@ object TvPlayback {
         val activeId = if (player.guestVideoActive.value) VideoPlaybackManager.uiState.value.session?.videoId
         else player.mediaMetadata.value?.id
         if (id != activeId) return false
-        if (!player.isPlaying.value) player.togglePlayPause()
+        resumeSelected(player)
         navigator.navigate(TvDestination.Player)
         return true
+    }
+
+    internal fun resumeSelected(player: PlayerConnection) {
+        if (player.player.playbackState == androidx.media3.common.Player.STATE_ENDED) {
+            player.player.seekToDefaultPosition()
+        }
+        player.play()
     }
 
     internal fun skip(player: PlayerConnection, forward: Boolean) {

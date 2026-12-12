@@ -57,6 +57,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.FocusDirection
@@ -306,11 +307,20 @@ internal fun TvTab(
         shape = shape,
         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 3.dp),
         modifier = modifier
-            .height(36.dp)
+            .height(34.dp)
             .semantics { this.selected = selected }
             .onFocusChanged { focused = it.isFocused },
     ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(
+            modifier = Modifier.drawBehind {
+                if (selected && focused) {
+                    val offset = 5.dp.toPx()
+                    val x = if (layoutDirection == androidx.compose.ui.unit.LayoutDirection.Ltr) -offset else size.width + offset
+                    drawCircle(Color(0xFF006A5C), 2.5.dp.toPx(), androidx.compose.ui.geometry.Offset(x, size.height / 2f))
+                }
+            },
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
             Text(label, style = MaterialTheme.typography.titleSmall, maxLines = 1)
             Box(
                 Modifier.width(20.dp).height(2.5.dp).background(

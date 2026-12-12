@@ -62,7 +62,11 @@ internal fun TvBrowseQueue(
     val navigator = LocalTvNavigator.current
     fun play(current: Boolean, change: () -> Boolean) {
         val pause = current && player.isPlaying.value
-        if (current) player.togglePlayPause() else if (!change()) return
+        when {
+            pause -> player.togglePlayPause()
+            current -> TvPlayback.resumeSelected(player)
+            !change() -> return
+        }
         if (!pause) {
             onClose()
             navigator.navigate(TvDestination.Player)
