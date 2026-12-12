@@ -64,6 +64,7 @@ internal fun TvBrowseQueue(
     val listState = rememberLazyListState((currentIndex - 1).coerceAtLeast(0))
     val closeFocus = androidx.compose.runtime.remember { FocusRequester() }
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        KeepProjectorDialogImmersive()
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterEnd) {
             Column(
                 Modifier.fillMaxHeight().widthIn(max = 330.dp).fillMaxWidth()

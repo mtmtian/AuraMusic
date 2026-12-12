@@ -7,7 +7,8 @@
     <application android:label="@string/app_name_projector" tools:replace="android:label">
         <activity
             android:name=".TvMainActivity"
-            android:label="@string/app_name_projector" />
+            android:label="@string/app_name_projector"
+            android:windowSoftInputMode="adjustResize" />
 
         <!-- Keep upstream deep links and mobile shortcuts with the original app. -->
         <activity android:name=".MainActivity" android:exported="false"

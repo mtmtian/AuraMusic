@@ -1057,7 +1057,7 @@ fun TvLastFMSettingsScreen(
 
     // Login dialog for TV
     if (showLoginDialog) {
-        androidx.compose.material3.AlertDialog(
+        TvAlertDialog(
             onDismissRequest = { if (!isLoggingIn) { showLoginDialog = false; loginError = null } },
             title = { Text("Login to Last.fm") },
             text = {
