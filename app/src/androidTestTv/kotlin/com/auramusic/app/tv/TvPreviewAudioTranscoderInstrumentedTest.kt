@@ -120,10 +120,9 @@ class TvPreviewAudioTranscoderInstrumentedTest {
                         val outputFormat = codec.outputFormat
                         sampleRate = outputFormat.getInteger(MediaFormat.KEY_SAMPLE_RATE)
                         channelCount = outputFormat.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
-                        pcmEncoding = outputFormat.getInteger(
-                            MediaFormat.KEY_PCM_ENCODING,
-                            AudioFormat.ENCODING_PCM_16BIT,
-                        )
+                        pcmEncoding = if (outputFormat.containsKey(MediaFormat.KEY_PCM_ENCODING)) {
+                            outputFormat.getInteger(MediaFormat.KEY_PCM_ENCODING)
+                        } else AudioFormat.ENCODING_PCM_16BIT
                     }
                     outputIndex >= 0 -> {
                         if (info.size > 0 && monoSamples.size < MAX_PCM_SAMPLES) {

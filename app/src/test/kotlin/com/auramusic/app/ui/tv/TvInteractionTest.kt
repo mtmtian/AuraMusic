@@ -65,4 +65,42 @@ class TvInteractionTest {
         assertFalse(isInitialTvPress(isDown = true, repeatCount = 2))
         assertFalse(isInitialTvPress(isDown = false, repeatCount = 0))
     }
+
+    @Test fun returningFromNavigationRestoresTheLastContentItem() {
+        val original = TvFocusBookmark(TvFocusKey("tracks", "first", 0), 0)
+        val selected = TvFocusBookmark(TvFocusKey("tracks", "third", 0), 2)
+        val visit = TvFocusVisit(original) {}
+        visit.noteInput()
+        visit.focused(selected)
+        visit.noteInput()
+        assertTrue(visit.restoreLast())
+        assertEquals(selected, visit.pending)
+    }
+
+    @Test fun lateLyricsRespectTheManualQueueChoice() {
+        assertEquals(TvPlayerPanel.Queue, tvPlayerPanel(null, prefersMedia = true, hasMedia = false))
+        assertEquals(TvPlayerPanel.Media, tvPlayerPanel(null, prefersMedia = true, hasMedia = true))
+        assertEquals(TvPlayerPanel.Queue, tvPlayerPanel(TvPlayerPanel.Queue, prefersMedia = true, hasMedia = true))
+        assertEquals(TvPlayerPanel.Queue, tvPlayerPanel(TvPlayerPanel.Media, prefersMedia = true, hasMedia = false))
+        assertEquals(TvPlayerPanel.Media, tvPlayerPanel(TvPlayerPanel.Media, prefersMedia = false, hasMedia = true))
+    }
+
+    @Test fun manualSkipMovesPastRepeatOneAndWrapsOnlyForRepeatAll() {
+        assertEquals(2, tvManualQueueIndex(1, 3, forward = true, repeatAll = false))
+        assertNull(tvManualQueueIndex(2, 3, forward = true, repeatAll = false))
+        assertEquals(0, tvManualQueueIndex(2, 3, forward = true, repeatAll = true))
+        assertEquals(2, tvManualQueueIndex(0, 3, forward = false, repeatAll = true))
+        assertNull(tvManualQueueIndex(0, 1, forward = true, repeatAll = true))
+        assertNull(tvManualQueueIndex(-1, 3, forward = true, repeatAll = false))
+    }
+
+    @Test fun repeatedPlayerEntryRequiresOneBack() {
+        val navigator = TvNavigator(androidx.compose.runtime.mutableStateOf(listOf(TvDestination.Home)))
+        val origin = TvDestination.Playlist("test-playlist")
+        navigator.navigate(origin)
+        navigator.navigate(TvDestination.Player)
+        navigator.navigate(TvDestination.Player)
+        assertTrue(navigator.popBack())
+        assertEquals(origin, navigator.current)
+    }
 }
