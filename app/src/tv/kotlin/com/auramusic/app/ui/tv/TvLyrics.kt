@@ -18,6 +18,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
@@ -79,7 +81,23 @@ internal fun TvLyrics(
             }
         }.focusable()
     } else Modifier
-    LazyColumn(modifier.then(scrollModifier), state = state, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    LazyColumn(
+        modifier.then(scrollModifier).drawWithContent {
+            // A wrapped lyric is one line for highlighting and clipping. Keep the
+            // complete line above the transport when its viewport contracts.
+            val height = size.height
+            val complete = state.layoutInfo.visibleItemsInfo.filter {
+                it.offset >= 0 && it.offset + it.size <= height
+            }
+            val first = complete.firstOrNull() ?: return@drawWithContent
+            val last = complete.last()
+            clipRect(top = first.offset.toFloat(), bottom = (last.offset + last.size).toFloat()) {
+                this@drawWithContent.drawContent()
+            }
+        },
+        state = state,
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
         itemsIndexed(lines) { index, line ->
             val current = index == active
             val base = MaterialTheme.typography.headlineMedium

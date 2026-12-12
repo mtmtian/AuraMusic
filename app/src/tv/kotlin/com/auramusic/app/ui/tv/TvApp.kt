@@ -1581,9 +1581,11 @@ fun TvLibraryScreen(
             }
         }
         if (entries.isEmpty()) {
-            TvEmptyState(stringResource(R.string.tv_library_empty))
-            if (!isLoggedIn) TvPrimaryButton(stringResource(R.string.login)) {
-                navigator.navigate(TvDestination.AccountSettings)
+            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                TvEmptyState(stringResource(R.string.tv_library_empty))
+                if (!isLoggedIn) TvPrimaryButton(stringResource(R.string.login)) {
+                    navigator.navigate(TvDestination.AccountSettings)
+                }
             }
         } else {
             if (tab == 0) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

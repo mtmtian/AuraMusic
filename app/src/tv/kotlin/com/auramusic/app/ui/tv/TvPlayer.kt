@@ -1545,15 +1545,13 @@ fun TvPlayerScreen(
                             full = true,
                         )
 
-                        // No artwork drawn here on purpose. The backdrop already shows
-                        // the cover and fades the canvas in over it, so drawing the
-                        // thumbnail again at this size would simply cover the canvas
-                        // back up - which is exactly what it did: the canvas appeared
-                        // only once the lyrics replaced this branch.
+                        else -> TvCover(
+                            mediaMetadata?.thumbnailUrl,
+                            Modifier.align(Alignment.Center).size(220.dp),
+                        )
                     }
 
-                    // Scrim keeps the overlaid controls readable over bright video.
-                    Box(
+                    if (controlsVisible) Box(
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
                             .fillMaxWidth()
