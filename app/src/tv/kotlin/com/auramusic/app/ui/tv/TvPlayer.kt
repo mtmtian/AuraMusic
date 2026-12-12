@@ -532,9 +532,9 @@ fun TvPlayerScreen(
                     if (lyrics != null && content == TvContent.Lyrics) {
                         TvLyrics(
                             lyrics, position,
-                            Modifier.fillMaxSize().padding(
-                                start = 100.dp, end = 48.dp, top = 44.dp,
-                                bottom = if (controlsVisible) transportHeight + 8.dp else 32.dp,
+                            Modifier.align(Alignment.TopCenter).fillMaxWidth(0.70f).fillMaxHeight().padding(
+                                top = 54.dp,
+                                bottom = if (controlsVisible) transportHeight + 12.dp else 48.dp,
                             ),
                             full = true,
                         )
@@ -609,23 +609,23 @@ fun TvPlayerScreen(
             } else key(trackKey) {
                 // A focused Queue tab belongs to this occurrence. Reusing its focus node on
                 // the next song would treat its incoming lyrics as a manual browsing session.
-                BoxWithConstraints(Modifier.fillMaxSize().padding(horizontal = TvSpacing.safeHorizontal, vertical = TvSpacing.safeVertical)) {
+                BoxWithConstraints(Modifier.fillMaxSize().padding(horizontal = 56.dp, vertical = 32.dp)) {
                     val leftWidth = (maxWidth * 0.31f).coerceAtMost(264.dp)
                     val coverSize = minOf(leftWidth, (maxHeight - 166.dp).coerceAtLeast(70.dp))
-                    Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(36.dp)) {
+                    Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(48.dp)) {
                         Column(
-                            Modifier.width(leftWidth).fillMaxHeight().verticalScroll(rememberScrollState()),
+                            Modifier.width(leftWidth).align(Alignment.CenterVertically).verticalScroll(rememberScrollState()),
                             verticalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
                             if (track != null) {
-                                TvCover(track.thumbnailUrl, Modifier.size(coverSize))
+                                TvCover(track.thumbnailUrl, Modifier.align(Alignment.CenterHorizontally).size(coverSize))
                                 TvPlayerTitle(track.title, track.artists.joinToString(", ") { it.name })
                                 TvPlayerProgress(
                                     position, duration, seek,
                                     Modifier.focusRequester(seekFocus).focusProperties { down = playFocus; up = contentFocus },
                                 )
                                 TvTransport(
-                                    modifier = Modifier.focusProperties { up = contentFocus },
+                                    modifier = Modifier.align(Alignment.CenterHorizontally).focusProperties { up = contentFocus },
                                     playFocus = playFocus, upFocus = contentFocus, size = (leftWidth / 6).coerceAtMost(36.dp),
                                     enabled = true, isPlaying = isPlaying, retryable = retryable,
                                     skip = skip, seek = seek, togglePlay = togglePlay,
@@ -634,7 +634,7 @@ fun TvPlayerScreen(
                                 val isShuffled = if (guest) videoShuffled else shuffled
                                 val liked = song?.song?.liked == true
                                 TvPlayerOptions(
-                                    Modifier.focusProperties { up = contentFocus },
+                                    Modifier.align(Alignment.CenterHorizontally).focusProperties { up = contentFocus },
                                     repeatMode = repeat,
                                     shuffled = isShuffled,
                                     liked = liked,
