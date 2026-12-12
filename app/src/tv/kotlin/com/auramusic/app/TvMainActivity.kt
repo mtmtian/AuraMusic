@@ -286,12 +286,16 @@ class TvMainActivity : ComponentActivity() {
         val mediaId = tvRecommendationMediaId(intent) ?: return
         if (handledMediaId == mediaId) return
         handledMediaId = mediaId
+        val selection = tvNavigator.selectionVersion
 
         lifecycleScope.launch(Dispatchers.IO) {
             YouTube.queue(listOf(mediaId), null)
                 .onSuccess { items ->
                     val item = items.firstOrNull() ?: return@onSuccess
                     withContext(Dispatchers.Main) {
+                        if (this@TvMainActivity.intent !== intent || playerConnectionFlow.value !== connection ||
+                            !tvNavigator.openRecommendation(selection)
+                        ) return@withContext
                         connection.playQueue(
                             YouTubeQueue(
                                 WatchEndpoint(videoId = item.id),

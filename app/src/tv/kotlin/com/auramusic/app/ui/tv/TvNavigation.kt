@@ -47,6 +47,9 @@ class TvNavigator(private val stack: MutableState<List<TvDestination>>) {
     val hasDetail: Boolean get() = stack.value.size > 1
     internal var closePanel by mutableStateOf<(() -> Unit)?>(null)
 
+    // A recommendation lookup may finish after Back, another selection or another launch.
+    internal var selectionVersion = 0L
+        private set
     internal var pendingEpisode by mutableStateOf<EpisodeItem?>(null)
     internal var retryPendingEpisode: (() -> Unit)? = null
 
@@ -57,13 +60,21 @@ class TvNavigator(private val stack: MutableState<List<TvDestination>>) {
         return true
     }
 
+    internal fun openRecommendation(expectedVersion: Long): Boolean {
+        if (expectedVersion != selectionVersion) return false
+        navigate(TvDestination.Player)
+        return true
+    }
+
     fun navigate(destination: TvDestination, episode: EpisodeItem? = null) {
+        selectionVersion++
         retryPendingEpisode = null
         pendingEpisode = episode
         if (current != destination) stack.value = stack.value + destination
     }
 
     fun selectTopLevel(destination: TvDestination) {
+        selectionVersion++
         retryPendingEpisode = null
         pendingEpisode = null
         // Reset back-stack to a single top-level destination (Home/Library/Search/Settings).
@@ -72,6 +83,7 @@ class TvNavigator(private val stack: MutableState<List<TvDestination>>) {
 
     fun popBack(): Boolean {
         return if (stack.value.size > 1) {
+            selectionVersion++
             retryPendingEpisode = null
             pendingEpisode = null
             stack.value = stack.value.dropLast(1)

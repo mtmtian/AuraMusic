@@ -92,6 +92,23 @@ class TvFeedbackTest {
         assertNull(navigator.pendingEpisode)
     }
 
+    @Test fun launcherSelectionReplacesFailedEpisodeWithoutKeepingItsTransportKeys() {
+        val navigator = TvNavigator(androidx.compose.runtime.mutableStateOf(listOf(TvDestination.Home)))
+        val episode = com.auramusic.innertube.models.EpisodeItem("B", "B", null, thumbnail = "fixture")
+        navigator.navigate(TvDestination.Player, episode)
+        navigator.retryPendingEpisode = { fail("stale episode retry") }
+        val version = navigator.selectionVersion
+        assertTrue(navigator.openRecommendation(version))
+        assertNull(navigator.pendingEpisode)
+        assertNull(navigator.retryPendingEpisode)
+        assertFalse(navigator.handleEpisodeKey(play = false))
+        assertFalse(navigator.handleEpisodeKey(play = true))
+        assertTrue(navigator.popBack())
+        assertEquals(TvDestination.Home, navigator.current)
+        assertFalse(navigator.openRecommendation(version))
+        assertEquals(TvDestination.Home, navigator.current)
+    }
+
     @Test fun duplicateTitlesAndCycles() {
         val first = TvShelfData("Live", emptyList(), "concerts")
         val second = first.copy(source = "sessions")
