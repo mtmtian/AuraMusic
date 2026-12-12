@@ -223,7 +223,7 @@ fun TvAlbumDetailScreen(albumId: String, playerConnection: PlayerConnection?, on
         onBackClick = onBackClick,
         focusRequester = focusRequester,
         onNavigateUp = onNavigateUp,
-        showLikeButton = showAlbumLike,
+        showLikeButton = showAlbumLike && (localAlbum != null || ytAlbum.value != null),
         isLiked = isAlbumLiked,
         onLikeClick = onAlbumLikeClick,
         // Who made it, so the canvas is looked up by the same pair the phone asks in.
@@ -660,7 +660,7 @@ fun TvArtistDetailScreen(artistId: String, playerConnection: PlayerConnection?, 
         onBackClick = onBackClick,
         focusRequester = focusRequester,
         onNavigateUp = onNavigateUp,
-        showLikeButton = isYtPlaylist,
+        showLikeButton = isYtPlaylist && (localPlaylist != null || ytPlaylist.value != null),
         isLiked = isLiked,
         onLikeClick = onLikeClick,
         loading = isYtPlaylist && displaySongs.isEmpty() && ytSongs.value == null && ytError == null,
@@ -893,11 +893,13 @@ private fun TvDetailLayout(
                     }
                     Spacer(modifier = Modifier.height(8.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        TvPrimaryButton(label = stringResource(R.string.play_all)) {
-                            playerConnection.playAll(displaySongs, playAllTitle)
-                        }
-                        TvSecondaryButton(label = stringResource(R.string.shuffle)) {
-                            playerConnection.playAll(displaySongs.shuffled(), playAllTitle)
+                        if (displaySongs.isNotEmpty()) {
+                            TvPrimaryButton(label = stringResource(R.string.play_all)) {
+                                playerConnection.playAll(displaySongs, playAllTitle)
+                            }
+                            TvSecondaryButton(label = stringResource(R.string.shuffle)) {
+                                playerConnection.playAll(displaySongs.shuffled(), playAllTitle)
+                            }
                         }
                         if (showLikeButton) {
                             TvSecondaryButton(label = stringResource(if (isLiked) R.string.liked else R.string.like)) {

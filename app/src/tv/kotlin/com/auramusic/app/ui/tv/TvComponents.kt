@@ -395,15 +395,10 @@ fun TvErrorScreen(
             modifier = Modifier.padding(32.dp),
         ) {
             Text(
-                text = stringResource(R.string.error_loading),
+                text = message,
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-            Text(
-                text = message,
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = MaterialTheme.colorScheme.error,
                 textAlign = TextAlign.Center,
             )
             if (onRetry != null) {
