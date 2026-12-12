@@ -327,6 +327,7 @@ fun TvPlayerScreen(
     val media = rememberTvPlayerMedia(pc, player, videoEnabled, if (guest) videoQueue.isNotEmpty() else windows.isNotEmpty(), quality, codec)
     val presentation = media.presentation
     val track = media.metadata
+    val label = track?.let { rememberTvTrackLabel(it) }
     val lyrics = media.lyrics
     val content = presentation.content
     val trackKey = presentation.track
@@ -528,12 +529,12 @@ fun TvPlayerScreen(
                 Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background))
                 if (binding == null) {
                     TvCanvasBackdrop(
-                        backdropTitle = track?.title.orEmpty(),
-                        backdropArtist = track?.artists?.joinToString(", ") { it.name },
-                        imageUrl = track?.thumbnailUrl,
+                        backdropTitle = label?.title.orEmpty(),
+                        backdropArtist = label?.artists,
+                        imageUrl = label?.thumbnailUrl,
                     )
                 } else {
-                    TvCoverWash(track?.thumbnailUrl)
+                    TvCoverWash(label?.thumbnailUrl)
                 }
             }
 
@@ -560,10 +561,10 @@ fun TvPlayerScreen(
                             full = true,
                         )
                     } else {
-                        TvCover(track?.thumbnailUrl, Modifier.align(Alignment.Center).size(220.dp))
+                        TvCover(label?.thumbnailUrl, Modifier.align(Alignment.Center).size(220.dp))
                     }
                 }
-                if (track != null) {
+                if (label != null) {
                     val contentMenuFocus = remember { FocusRequester() }
                     val queueMenuFocus = remember { FocusRequester() }
                     val qualityMenuFocus = remember { FocusRequester() }
@@ -577,7 +578,7 @@ fun TvPlayerScreen(
                             .padding(horizontal = 24.dp, vertical = 10.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                        TvPlayerTitle(track.title, track.artists.joinToString(", ") { it.name }, Color.White)
+                        TvPlayerTitle(label.title, label.artists, Color.White)
                         TvTransport(
                             modifier = Modifier.align(Alignment.CenterHorizontally),
                             playFocus = playFocus, size = 40.dp, enabled = overlay == null, isPlaying = isPlaying, retryable = retryable,
@@ -632,7 +633,7 @@ fun TvPlayerScreen(
                 // A focused Queue tab belongs to this occurrence. Reusing its focus node on
                 // the next song would treat its incoming lyrics as a manual browsing session.
                 TvSplitStage(
-                    track, position, duration,
+                    label, position, duration,
                     opacity = { if (content == TvContent.Lyrics) controlOpacity else 1f },
                     seek = seek,
                     progressModifier = Modifier.focusRequester(seekFocus)

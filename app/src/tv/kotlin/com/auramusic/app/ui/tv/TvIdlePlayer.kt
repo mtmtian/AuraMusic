@@ -88,8 +88,9 @@ internal fun TvIdlePlayer(connection: PlayerConnection, track: MediaMetadata) {
 internal fun TvQuietSplit(track: MediaMetadata, lyrics: String?, position: Long, duration: Long) {
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Box(Modifier.fillMaxSize()) {
-            TvCoverWash(track.thumbnailUrl)
-            TvSplitStage(track, position, duration) {
+            val label = rememberTvTrackLabel(track)
+            TvCoverWash(label.thumbnailUrl)
+            TvSplitStage(label, position, duration) {
                 if (lyrics != null) TvLyrics(lyrics, position, Modifier.fillMaxSize())
                 else Text(stringResource(R.string.lyrics_not_found))
             }

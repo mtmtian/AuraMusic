@@ -114,7 +114,7 @@ class TvSplitStageInstrumentedTest {
                                 }
                             } else {
                                 TvSplitStage(
-                                    track, position.longValue, 48_000, opacity = { visibility.value },
+                                    rememberTvTrackLabel(track), position.longValue, 48_000, opacity = { visibility.value },
                                     progressModifier = Modifier.onGloballyPositioned { seekBounds.value = it.boundsInRoot() },
                                     controls = { TvPrimaryButton("Play", Modifier.align(Alignment.CenterHorizontally)) {} },
                                     tabs = { TvTab("Lyrics", true) {} },

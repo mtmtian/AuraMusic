@@ -17,11 +17,25 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.auramusic.app.models.MediaMetadata
 
+// Format once per metadata change. Position ticks and control fades only need
+// these four display values, never the queue item or a player connection.
+internal data class TvTrackLabel(
+    val id: String,
+    val title: String,
+    val artists: String,
+    val thumbnailUrl: String?,
+)
+
+@Composable
+internal fun rememberTvTrackLabel(track: MediaMetadata): TvTrackLabel = remember(track) {
+    TvTrackLabel(track.id, track.title, track.artists.joinToString(", ") { it.name }, track.thumbnailUrl)
+}
+
 // Both entries keep a fixed right viewport. The transport slot never collapses.
 // The passive entry has no transport, selectable tabs or actionable progress bar.
 @Composable
 internal fun TvSplitStage(
-    track: MediaMetadata?,
+    track: TvTrackLabel?,
     position: Long,
     duration: Long,
     opacity: () -> Float = { 0f },
@@ -43,7 +57,7 @@ internal fun TvSplitStage(
             ) {
                 if (track != null) {
                     TvCover(track.thumbnailUrl, Modifier.size(width).tvArrive(track.id, y = 5.dp))
-                    TvPlayerTitle(track.title, track.artists.joinToString(", ") { it.name })
+                    TvPlayerTitle(track.title, track.artists)
                     TvPlayerProgress(
                         position, duration.coerceAtLeast(0L), seek ?: {},
                         progressModifier.focusProperties { canFocus = seek != null },
