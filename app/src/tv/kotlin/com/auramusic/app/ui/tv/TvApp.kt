@@ -810,7 +810,7 @@ private fun TvTopBar(
     }
     BoxWithConstraints(
         Modifier.fillMaxWidth().height(TvSpacing.barHeight)
-            .background(MaterialTheme.colorScheme.background),
+            .tvTopBarGlass(),
     ) {
         val compact = maxWidth < 790.dp
         Row(
@@ -842,8 +842,8 @@ private fun TvTopBar(
                 Text(
                     if (BuildConfig.PROJECTOR_BUILD) stringResource(R.string.app_name) else "AuraMusic",
                     Modifier.padding(end = 22.dp),
+                    color = TvFocusFill,
                     style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
                 )
             }
             TvSection.entries.forEach { tab ->
@@ -851,6 +851,7 @@ private fun TvTopBar(
                     stringResource(tab.label),
                     selected = tab == section,
                     modifier = if (tab == section) Modifier.focusRequester(topBarFocus) else Modifier,
+                    onGlass = true,
                     onClick = { onSectionSelect(tab) },
                 )
             }
@@ -863,8 +864,8 @@ private fun TvTopBar(
                         .height(40.dp).focusRequester(miniFocus)
                         .onFocusChanged { miniFocused = it.isFocused },
                     shape = RoundedCornerShape(6.dp),
-                    color = if (miniFocused) TvFocusFill else MaterialTheme.colorScheme.surface,
-                    contentColor = if (miniFocused) TvFocusInk else MaterialTheme.colorScheme.onSurface,
+                    color = if (miniFocused) TvFocusFill else Color.Transparent,
+                    contentColor = if (miniFocused) TvFocusInk else TvFocusFill,
                 ) {
                     Row(
                         Modifier.padding(horizontal = 4.dp),
@@ -873,8 +874,25 @@ private fun TvTopBar(
                     ) {
                         TvCover(thumbnail, Modifier.size(32.dp), description = if (compact) title else null)
                         if (!compact) Column {
-                            Text(title, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(artist, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(
+                                title,
+                                color = when {
+                                    isPlaying && miniFocused -> TvPlayingOnFocus
+                                    isPlaying -> TvPlayingText
+                                    miniFocused -> TvFocusInk
+                                    else -> TvFocusFill
+                                },
+                                style = MaterialTheme.typography.titleSmall,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                artist,
+                                color = if (miniFocused) TvFocusInk else TvSecondaryText,
+                                style = MaterialTheme.typography.bodySmall,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                         }
                     }
                 }
@@ -883,6 +901,7 @@ private fun TvTopBar(
                     icon = if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
                     contentDescription = stringResource(if (isPlaying) R.string.pause else R.string.play),
                     size = 36.dp,
+                    tint = if (isPlaying) TvPlayingText else TvFocusFill,
                 )
             }
             if (showQueue) {
@@ -891,6 +910,7 @@ private fun TvTopBar(
                     icon = Icons.AutoMirrored.Filled.QueueMusic,
                     contentDescription = stringResource(R.string.queue),
                     size = 36.dp,
+                    tint = TvFocusFill,
                     focusRequester = queueFocus,
                 )
             }
