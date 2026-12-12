@@ -17,6 +17,15 @@ internal fun tvLyricContext(index: Int, active: Int): Float {
     }
 }
 
+// The split pane has no gradient over complete lines. Translated runs inherit their line color.
+internal fun tvSplitLineAlpha(index: Int, active: Int): Float = when {
+    active < 0 -> 0.88f
+    index == active -> 1f
+    abs(index - active) == 1 -> 0.88f
+    abs(index - active) == 2 -> 0.78f
+    else -> 0.68f
+}
+
 internal fun tvLyricFitsViewport(offset: Int, height: Int, viewportStart: Int, viewportEnd: Int): Boolean =
     offset >= viewportStart &&
         // An oversized item can show as many of its wrapped rows as fit, starting at the top.

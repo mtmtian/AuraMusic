@@ -70,7 +70,11 @@ class TvTransportInstrumentedTest {
         main {
             player.repeatMode = Player.REPEAT_MODE_ONE
             val target = player.currentTimeline.getWindow(1, Timeline.Window()).uid
-            player.seekToTvQueueWindow(target)
+            player.pause()
+            assertFalse(player.seekToTvQueueWindow(Any()))
+            assertFalse(player.playWhenReady)
+            assertTrue(player.seekToTvQueueWindow(target))
+            assertTrue(player.playWhenReady)
             assertEquals("second", player.currentMediaItem?.mediaId)
             assertEquals(Player.REPEAT_MODE_ONE, player.repeatMode)
             player.seekToNext()

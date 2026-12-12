@@ -150,8 +150,11 @@ import com.auramusic.app.playback.PlayerConnection
 import com.auramusic.app.playback.queues.YouTubeQueue
 import com.auramusic.app.playback.queues.ListQueue
 import androidx.compose.ui.draw.clipToBounds
-import com.auramusic.app.viewmodels.LibraryAlbumsViewModel
-import com.auramusic.app.viewmodels.LibraryArtistsViewModel
+import com.auramusic.app.LocalDatabase
+import com.auramusic.app.constants.AlbumSortType
+import com.auramusic.app.constants.ArtistSortType
+import com.auramusic.app.constants.SongSortType
+import com.auramusic.app.extensions.filterExplicitAlbums
 import com.auramusic.app.viewmodels.LibraryPlaylistsViewModel
 import com.auramusic.app.viewmodels.LibrarySongsViewModel
 import com.auramusic.app.viewmodels.CombinedSearchResult
@@ -1156,32 +1159,28 @@ fun TvLibraryScreen(
     // Needed to hand a video to the video pipeline, which takes a context. Named
     // apart from `context`, which is the navigator's own function on this screen.
     val tvContext = LocalContext.current
-    val songsViewModel: LibrarySongsViewModel = hiltViewModel()
-    val artistsViewModel: LibraryArtistsViewModel = hiltViewModel()
-    val albumsViewModel: LibraryAlbumsViewModel = hiltViewModel()
-    val playlistsViewModel: LibraryPlaylistsViewModel = hiltViewModel()
-
-    val songs by songsViewModel.allSongs.collectAsState()
-    val artists by artistsViewModel.allArtists.collectAsState()
-    val albums by albumsViewModel.allAlbums.collectAsState()
-    val playlists by playlistsViewModel.allPlaylists.collectAsState()
-
     val catalog = LocalTvCatalog.current ?: return
+    val database = LocalDatabase.current
+    val playlistsViewModel: LibraryPlaylistsViewModel = hiltViewModel()
+    val liked by remember(database) { database.likedSongs(SongSortType.CREATE_DATE, true) }.collectAsState(emptyList())
+    val artists by remember(database) { database.artistsBookmarked(ArtistSortType.CREATE_DATE, true) }.collectAsState(emptyList())
+    val albums by remember(database) { database.albumsLiked(AlbumSortType.CREATE_DATE, true) }.collectAsState(emptyList())
+    val playlists by playlistsViewModel.allPlaylists.collectAsState()
+    val songs = catalog.session.filterLocal(liked)
+
     val tabs = listOf(R.string.liked_songs, R.string.playlists, R.string.artists, R.string.albums)
     var tab by rememberSaveable { mutableStateOf(0) }
     val feed = listOf(TvFeed.Likes, TvFeed.Playlists, TvFeed.Artists, TvFeed.Albums)[tab]
     val state = rememberTvLibraryFeed(feed)
     val enabled = catalog.session.authenticated(feed)
-    val remote = remember(state.rows) { state.rows.flatMap { it.items }.distinctBy { it.id } }
+    val remote = remember(state) { state.completeItems() }
     val local: List<LocalItem> = when (feed) {
         TvFeed.Likes -> songs
         TvFeed.Playlists -> playlists
         TvFeed.Artists -> artists
-        else -> albums
+        else -> albums.filterExplicitAlbums(catalog.session.explicit)
     }
     val entries: List<Any> = if (remote.isEmpty()) local else remote
-    val columns = if (tab == 0) 2 else 6
-    val groups = entries.chunked(columns)
     val visit = LocalTvFocusVisit.current
     val listState = key(tab) { rememberLazyListState() }
     val section = "library-$tab"
@@ -1191,8 +1190,6 @@ fun TvLibraryScreen(
         })
     }
     val current by playerConnection?.mediaMetadata?.collectAsState() ?: remember { mutableStateOf(null) }
-    restoreTvFocusGroup(section, keys, listState, columns = columns,
-        ready = !enabled || state.failed || (state.loaded && state.next == null))
     val tabFocus = focusRequester ?: remember { FocusRequester() }
 
     fun playLiked(shuffle: Boolean) {
@@ -1254,7 +1251,12 @@ fun TvLibraryScreen(
                 TvPrimaryButton(stringResource(R.string.play_all)) { playLiked(false) }
                 TvSecondaryButton(stringResource(R.string.shuffle)) { playLiked(true) }
             }
-            key(tab) {
+            BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
+                val cell = if (tab == 0) 408.dp else 136.dp
+                val columns = ((maxWidth + 8.dp) / (cell + 8.dp)).toInt().coerceAtLeast(1)
+                val groups = entries.chunked(columns)
+                restoreTvFocusGroup(section, keys, listState, columns = columns,
+                    ready = !enabled || state.failed || state.complete)
                 LazyColumn(state = listState, verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     itemsIndexed(groups, key = { index, _ -> keys[index * columns].lazyKey }) { index, group ->
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -2060,7 +2062,7 @@ fun TvSettingsScreen(
         "",
     )
     val isLoggedIn = remember(innerTubeCookie, innerTubeOAuthToken) {
-        "SAPISID" in com.auramusic.innertube.utils.parseCookieString(innerTubeCookie) ||
+        !com.auramusic.innertube.utils.parseCookieString(innerTubeCookie)["SAPISID"].isNullOrBlank() ||
             innerTubeOAuthToken.isNotBlank()
     }
 

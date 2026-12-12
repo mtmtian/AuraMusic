@@ -101,8 +101,6 @@ import com.auramusic.app.extensions.toMediaItem
 import com.auramusic.app.playback.PlayerConnection
 import com.auramusic.app.playback.queues.ListQueue
 import com.auramusic.app.ui.component.AuraCanvasImage
-import com.auramusic.app.viewmodels.LibraryAlbumsViewModel
-import com.auramusic.app.viewmodels.LibraryArtistsViewModel
 import com.auramusic.app.viewmodels.LibraryPlaylistsViewModel
 import com.auramusic.innertube.YouTube
 import com.auramusic.innertube.models.AlbumItem
@@ -152,11 +150,9 @@ sealed class DisplaySong {
 @Composable
 fun TvAlbumDetailScreen(albumId: String, playerConnection: PlayerConnection?, onBackClick: () -> Unit, focusRequester: FocusRequester? = null, onNavigateUp: (() -> Unit)? = null) {
     BackHandler { onBackClick() }
-    val albumsViewModel: LibraryAlbumsViewModel = hiltViewModel()
     val database = LocalDatabase.current
 
-    val albums by albumsViewModel.allAlbums.collectAsState()
-    val localAlbum = albums.find { it.album.id == albumId }
+    val localAlbum by remember(database, albumId) { database.album(albumId) }.collectAsState(null)
 
     val localSongs by remember(albumId) { database.albumSongs(albumId) }.collectAsState(emptyList<Song>())
 
@@ -189,8 +185,7 @@ fun TvAlbumDetailScreen(albumId: String, playerConnection: PlayerConnection?, on
 
     // Like button (YouTube albums only; syncs to library + YouTube Music account)
     val scope = rememberCoroutineScope()
-    val dbAlbum by database.album(albumId).collectAsState(initial = null)
-    val isAlbumLiked = dbAlbum?.album?.bookmarkedAt != null
+    val isAlbumLiked = localAlbum?.album?.bookmarkedAt != null
     val showAlbumLike = localAlbum?.album?.isLocal != true
     val onAlbumLikeClick: () -> Unit = {
         scope.launch(Dispatchers.IO) {
@@ -244,12 +239,10 @@ fun TvAlbumDetailScreen(albumId: String, playerConnection: PlayerConnection?, on
 @Composable
 fun TvArtistDetailScreen(artistId: String, playerConnection: PlayerConnection?, onBackClick: () -> Unit, focusRequester: FocusRequester? = null, onNavigateUp: (() -> Unit)? = null) {
     BackHandler { onBackClick() }
-    val artistsViewModel: LibraryArtistsViewModel = hiltViewModel()
     val database = LocalDatabase.current
     val navigator = LocalTvNavigator.current
 
-    val artists by artistsViewModel.allArtists.collectAsStateWithLifecycle()
-    val localArtist = artists.find { it.artist.id == artistId }
+    val localArtist by remember(database, artistId) { database.artist(artistId) }.collectAsState(null)
 
     val localSongs by remember(artistId) {
         database.artistSongs(artistId, ArtistSongSortType.CREATE_DATE, true)
@@ -279,8 +272,7 @@ fun TvArtistDetailScreen(artistId: String, playerConnection: PlayerConnection?, 
 
     // Subscribe button (syncs to library + YouTube Music account)
     val scope = rememberCoroutineScope()
-    val dbArtist by database.artist(artistId).collectAsState(initial = null)
-    val isSubscribed = dbArtist?.artist?.bookmarkedAt != null
+    val isSubscribed = localArtist?.artist?.bookmarkedAt != null
     val onSubscribeClick: () -> Unit = {
         scope.launch(Dispatchers.IO) {
             val existing = database.artist(artistId).first()
@@ -352,12 +344,14 @@ fun TvArtistDetailScreen(artistId: String, playerConnection: PlayerConnection?, 
     val catalog = LocalTvCatalog.current
     val likes = if (isLikedMusic && catalog?.session?.authenticated(TvFeed.Likes) == true)
         rememberTvLibraryFeed(TvFeed.Likes) else null
-    val remoteLikes = likes?.rows?.flatMap { it.items }?.filterIsInstance<SongItem>()?.distinctBy { it.id }.orEmpty()
+    val remoteLikes = likes?.completeItems()?.filterIsInstance<SongItem>().orEmpty()
 
     val localPlaylistSongs by database.playlistSongs(playlistId).collectAsState(emptyList())
     val localLikedSongs by database.likedSongs(SongSortType.CREATE_DATE, false).collectAsState(emptyList())
 
-    val localSongs = if (isLikedMusic) localLikedSongs else localPlaylistSongs.map { it.song }
+    val localSongs = if (isLikedMusic) catalog?.session?.filterLocal(localLikedSongs).orEmpty()
+        else localPlaylistSongs.map { it.song }
+    val deviceLikes = isLikedMusic && remoteLikes.isEmpty() && localSongs.isNotEmpty()
 
     // YouTube data — keyed by the playlist so opening a second playlist cannot
     // reuse an empty result left behind by the first one.
@@ -428,10 +422,12 @@ fun TvArtistDetailScreen(artistId: String, playerConnection: PlayerConnection?, 
 
     TvDetailLayout(
         title = displayTitle,
-        subtitle = "",
+        subtitle = if (deviceLikes) "On this device" else "",
         meta = when {
+            isLikedMusic && catalog?.session?.signedIn != true -> stringResource(R.string.login)
+            isLikedMusic && likes == null -> "YouTube Music sync is off"
             likes?.failed == true -> stringResource(R.string.error_loading)
-            likes?.loading == true || likes?.next != null -> stringResource(R.string.tv_loading)
+            likes != null && !likes.complete -> stringResource(R.string.tv_loading)
             displaySongs.isNotEmpty() || ytSongs.value != null || !isYtPlaylist -> "$songCount songs"
             else -> ""
         },

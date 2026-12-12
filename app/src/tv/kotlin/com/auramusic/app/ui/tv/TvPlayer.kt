@@ -607,7 +607,9 @@ fun TvPlayerScreen(
                 // the next song would treat its incoming lyrics as a manual browsing session.
                 BoxWithConstraints(Modifier.fillMaxSize().padding(horizontal = 56.dp, vertical = 32.dp)) {
                     val leftWidth = (maxWidth * 0.31f).coerceAtMost(264.dp)
-                    val coverSize = minOf(leftWidth, 216.dp, (maxHeight - 222.dp).coerceAtLeast(64.dp))
+                    val chrome = if (content == TvContent.Lyrics) controlOpacity else 1f
+                    val coverSize = minOf(leftWidth, 216.dp + 48.dp * (1f - chrome),
+                        (maxHeight - 146.dp - 76.dp * chrome).coerceAtLeast(48.dp))
                     Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(48.dp)) {
                         Column(
                             Modifier.width(leftWidth).align(Alignment.CenterVertically).verticalScroll(rememberScrollState()),
@@ -620,51 +622,55 @@ fun TvPlayerScreen(
                                     position, duration, seek,
                                     Modifier.focusRequester(seekFocus).focusProperties { down = playFocus; up = contentFocus },
                                 )
-                                TvTransport(
-                                    modifier = Modifier.align(Alignment.CenterHorizontally).focusProperties { up = contentFocus },
-                                    playFocus = playFocus, upFocus = contentFocus, size = (leftWidth / 6).coerceAtMost(36.dp),
-                                    enabled = true, isPlaying = isPlaying, retryable = retryable,
-                                    skip = skip, seek = seek, togglePlay = togglePlay,
-                                )
-                                val videoShuffled = videoQueueState.queueOrder != null
-                                val isShuffled = if (guest) videoShuffled else shuffled
-                                val liked = song?.song?.liked == true
-                                TvPlayerOptions(
-                                    Modifier.align(Alignment.CenterHorizontally).focusProperties { up = contentFocus },
-                                    repeatMode = repeat,
-                                    shuffled = isShuffled,
-                                    liked = liked,
-                                    timerActive = timer?.isActive == true,
-                                    timerFocus = timerButtonFocus, upFocus = contentFocus,
-                                    onShuffle = {
-                                        if (!guest) pc?.toggleShuffle()
-                                        else if (videoShuffled) VideoPlaybackManager.unreshuffleQueue()
-                                        else VideoPlaybackManager.reshuffleQueue()
-                                    },
-                                    onRepeat = {
-                                        player?.let {
-                                            it.repeatMode = when (it.repeatMode) {
-                                                Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
-                                                Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
-                                                else -> Player.REPEAT_MODE_OFF
+                                TvSplitControls(chrome) {
+                                    TvTransport(
+                                        modifier = Modifier.align(Alignment.CenterHorizontally).focusProperties { up = contentFocus },
+                                        playFocus = playFocus, upFocus = contentFocus, size = (leftWidth / 6).coerceAtMost(36.dp),
+                                        enabled = true, isPlaying = isPlaying, retryable = retryable,
+                                        skip = skip, seek = seek, togglePlay = togglePlay,
+                                    )
+                                    val videoShuffled = videoQueueState.queueOrder != null
+                                    val isShuffled = if (guest) videoShuffled else shuffled
+                                    val liked = song?.song?.liked == true
+                                    TvPlayerOptions(
+                                        Modifier.align(Alignment.CenterHorizontally).focusProperties { up = contentFocus },
+                                        repeatMode = repeat,
+                                        shuffled = isShuffled,
+                                        liked = liked,
+                                        timerActive = timer?.isActive == true,
+                                        timerFocus = timerButtonFocus, upFocus = contentFocus,
+                                        onShuffle = {
+                                            if (!guest) pc?.toggleShuffle()
+                                            else if (videoShuffled) VideoPlaybackManager.unreshuffleQueue()
+                                            else VideoPlaybackManager.reshuffleQueue()
+                                        },
+                                        onRepeat = {
+                                            player?.let {
+                                                it.repeatMode = when (it.repeatMode) {
+                                                    Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
+                                                    Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
+                                                    else -> Player.REPEAT_MODE_OFF
+                                                }
                                             }
-                                        }
-                                    },
-                                    onRadio = {
-                                        if (guestId != null) VideoPlaybackManager.startRadio(guestId)
-                                        else pc?.startRadioSeamlessly()
-                                    },
-                                    onTimer = { timerOpen = timer != null },
-                                    onFullscreen = { fullscreenState = fullscreenState.enter() },
-                                    onLike = { pc?.toggleLike() },
-                                )
+                                        },
+                                        onRadio = {
+                                            if (guestId != null) VideoPlaybackManager.startRadio(guestId)
+                                            else pc?.startRadioSeamlessly()
+                                        },
+                                        onTimer = { timerOpen = timer != null },
+                                        onFullscreen = { fullscreenState = fullscreenState.enter() },
+                                        onLike = { pc?.toggleLike() },
+                                    )
+                                }
                             }
                         }
                         Column(
                             Modifier.weight(1f).fillMaxHeight().onFocusChanged { splitPaneFocused = it.hasFocus }.focusGroup(),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            TvContentTabs(presentation, contentFocus, seekFocus.takeIf { track != null }, ::selectContent)
+                            TvSplitControls(chrome) {
+                                TvContentTabs(presentation, contentFocus, seekFocus.takeIf { track != null }, ::selectContent)
+                            }
                             val loadingVideo = presentation.wantsVideo && presentation.video == TvVideoAvailability.Available
                             if (track != null && (loadingVideo || !presentation.hasLyrics)) {
                                 Text(
@@ -691,11 +697,6 @@ fun TvPlayerScreen(
                 }
             }
 
-            if (!full && controlOpacity < 1f && track != null && content == TvContent.Lyrics) {
-                Box(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - controlOpacity }) {
-                    TvQuietSplit(track, lyrics, position, duration)
-                }
-            }
             if (overlay != null) {
                 TvFullscreenPanel(
                     overlay = overlay ?: TvPlayerOverlay.Content,
@@ -916,6 +917,25 @@ private fun TvPlayerOptions(
     }
 }
 
+// Keep the focus nodes and the same lyric list mounted while the controls recede.
+@Composable
+private fun TvSplitControls(opacity: Float, content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
+    Column(
+        Modifier.fillMaxWidth().graphicsLayer { alpha = opacity; clip = true }.layout { measurable, constraints ->
+            val placeable = measurable.measure(constraints)
+            layout(placeable.width, (placeable.height * opacity).toInt().coerceAtLeast(1)) { placeable.placeRelative(0, 0) }
+        },
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+        content = content,
+    )
+}
+
+private fun TvPlayerPresentation.contentChoices() = buildList {
+    if (canChooseVideo) add(TvContent.Video to R.string.tv_video)
+    if (hasLyrics) add(TvContent.Lyrics to R.string.lyrics)
+    add(TvContent.Queue to R.string.queue)
+}
+
 @Composable
 private fun TvContentTabs(
     presentation: TvPlayerPresentation,
@@ -923,11 +943,7 @@ private fun TvContentTabs(
     leftFocus: FocusRequester?,
     onContent: (TvContent) -> Unit,
 ) {
-    val choices = buildList {
-        if (presentation.canChooseVideo) add(TvContent.Video to R.string.tv_video)
-        if (presentation.hasLyrics) add(TvContent.Lyrics to R.string.lyrics)
-        add(TvContent.Queue to R.string.queue)
-    }
+    val choices = presentation.contentChoices()
     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         choices.forEachIndexed { index, (content, label) ->
             val selected = content == presentation.content
@@ -1028,11 +1044,7 @@ private fun TvFullscreenPanel(
                 style = MaterialTheme.typography.titleMedium,
             )
             if (overlay == TvPlayerOverlay.Content) {
-                val choices = buildList {
-                    if (presentation.canChooseVideo) add(TvContent.Video to R.string.tv_video)
-                    if (presentation.hasLyrics) add(TvContent.Lyrics to R.string.lyrics)
-                    add(TvContent.Queue to R.string.queue)
-                }
+                val choices = presentation.contentChoices()
                 choices.forEach { (choice, label) ->
                     val selected = choice == presentation.content
                     TvTab(stringResource(label), selected,

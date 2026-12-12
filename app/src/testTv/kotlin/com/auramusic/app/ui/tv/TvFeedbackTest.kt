@@ -69,6 +69,14 @@ class TvFeedbackTest {
         assertEquals("MPREb_fixture", (result.rows.single().items.single() as AlbumItem).browseId)
     }
 
+    @Test fun albumInResponsiveLibraryShelf() {
+        val result = response(""""continuationContents":{"musicShelfContinuation":{"contents":[
+          {"musicResponsiveListItemRenderer":{"navigationEndpoint":{"browseEndpoint":{"browseId":"MPREb_row"}},
+            "flexColumns":[{"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[{"text":"Album"}]}}}]}}
+        ]}}""").libraryRows(TvFeed.Albums)
+        assertEquals("MPREb_row", result.rows.single().items.single().id)
+    }
+
     @Test fun playlistContinuationIsNotASecondFirstPage() {
         val result = response(""""continuationContents":{"musicPlaylistShelfContinuation":{"contents":[
           {"musicResponsiveListItemRenderer":{"playlistItemData":{"videoId":"test","playlistSetVideoId":"set"},
@@ -78,6 +86,58 @@ class TvFeedbackTest {
         ]}}""").libraryRows(TvFeed.Likes)
         assertEquals("test", result.rows.single().items.single().id)
         assertEquals("next", result.next)
+    }
+
+    @Test fun failedAlternateLikesRequestIsNotAnEmptyLibrary() = kotlinx.coroutines.runBlocking {
+        val requested = mutableListOf<String>()
+        val result = runCatching {
+            tvLikedPage {
+                requested += it
+                if (it == "LM") error("INVALID_ARGUMENT")
+                TvPage(emptyList(), null)
+            }
+        }
+        assertTrue(result.isFailure)
+        assertEquals(listOf("VLLM", "LM"), requested)
+        assertTrue(tvLikedPage { TvPage(emptyList(), null) }.rows.isEmpty())
+    }
+
+    @Test fun partialOrFailedPageCannotBePlayedAsComplete() {
+        val song = SongItem("a", "A", emptyList(), thumbnail = "fixture")
+        val page = TvPage(listOf(TvShelfData("Liked", listOf(song))), "next")
+        val partial = TvFeedState().append(page)
+        assertTrue(partial.completeItems().isEmpty())
+        assertTrue(partial.copy(failed = true).completeItems().isEmpty())
+        val complete = partial.append(page.copy(next = null))
+        assertEquals(listOf(song), complete.completeItems())
+        assertTrue(complete.copy(loading = true).completeItems().isEmpty())
+    }
+
+    @Test fun rejectsUnrecognizedHomeContinuation() {
+        val unknown = response(""""continuationContents":{"sectionListContinuation":{"contents":[{}]}}""")
+        assertTrue(runCatching { unknown.homeRows() }.isFailure)
+        val empty = response(""""continuationContents":{"sectionListContinuation":{"contents":[]}}""")
+        assertTrue(empty.homeRows().rows.isEmpty())
+    }
+
+    @Test fun mixesPlaylistShelvesAndAppendedRows() {
+        fun song(id: String) = """{"musicResponsiveListItemRenderer":{"playlistItemData":{"videoId":"$id","playlistSetVideoId":"set"},
+          "flexColumns":[{"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[{"text":"Song"}]}}}],
+          "thumbnail":{"musicThumbnailRenderer":{"thumbnail":{"thumbnails":[{"url":"fixture","width":16,"height":16}]}}}}}"""
+        val page = response(""""continuationContents":{"sectionListContinuation":{"contents":[
+            {"musicPlaylistShelfRenderer":{"contents":[${song("a")}]}},
+            {"musicPlaylistShelfRenderer":{"contents":[${song("b")}]}}]}},
+            "onResponseReceivedActions":[{"appendContinuationItemsAction":{"continuationItems":[${song("c")},
+            {"continuationItemRenderer":{"continuationEndpoint":{"continuationCommand":{"token":"next"}}}}]}}]""")
+            .libraryRows(TvFeed.Likes)
+        assertEquals(listOf("a","b","c"), page.rows.single().items.map { it.id })
+        assertEquals("next", page.next)
+    }
+
+    @Test fun splitContextIsReadableAndSymmetric() {
+        assertEquals(listOf(.68f, .78f, .88f, 1f, .88f, .78f, .68f),
+            (0..6).map { tvSplitLineAlpha(it, 3) })
+        assertEquals(.88f, tvSplitLineAlpha(0, -1))
     }
 
     @Test fun measuredLineCenteredWithEdgePaddingAndVariableHeights() {

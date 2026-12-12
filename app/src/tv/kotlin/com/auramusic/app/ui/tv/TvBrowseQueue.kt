@@ -60,9 +60,9 @@ internal fun TvBrowseQueue(
     onClose: () -> Unit,
 ) {
     val navigator = LocalTvNavigator.current
-    fun play(current: Boolean, change: () -> Unit) {
+    fun play(current: Boolean, change: () -> Boolean) {
         val pause = current && player.isPlaying.value
-        if (current) player.togglePlayPause() else change()
+        if (current) player.togglePlayPause() else if (!change()) return
         if (!pause) {
             onClose()
             navigator.navigate(TvDestination.Player)
@@ -89,7 +89,7 @@ internal fun TvBrowseQueue(
                     if (video.isNotEmpty()) {
                         items(video, key = { it.videoId }) { item ->
                             TvVideoQueueItem(item, item.videoId == currentVideoId, onClick = {
-                                play(item.videoId == currentVideoId) { VideoPlaybackManager.playFromQueue(item) }
+                                play(item.videoId == currentVideoId) { VideoPlaybackManager.playFromQueue(item); true }
                             })
                         }
                     } else {

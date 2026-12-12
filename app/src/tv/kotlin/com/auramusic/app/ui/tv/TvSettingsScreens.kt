@@ -92,7 +92,6 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -101,7 +100,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
-import coil3.compose.AsyncImage
 import com.auramusic.app.BuildConfig
 import com.auramusic.app.auth.GoogleAccountLogin
 import com.auramusic.app.constants.AccountChannelHandleKey
@@ -133,7 +131,6 @@ import com.auramusic.app.utils.rememberPreference
 import com.auramusic.app.utils.rememberTvUpdateInstallController
 import com.auramusic.app.utils.reportException
 import com.auramusic.app.viewmodels.AccountSettingsViewModel
-import com.auramusic.app.viewmodels.HomeViewModel
 import com.auramusic.innertube.YouTube
 import com.auramusic.innertube.utils.parseCookieString
 import kotlinx.coroutines.DelicateCoroutinesApi
@@ -412,7 +409,7 @@ import kotlin.math.roundToInt
     val (innerTubeCookie, onInnerTubeCookieChange) = rememberPreference(InnerTubeCookieKey, "")
     val (innerTubeOAuthToken, _) = rememberPreference(InnerTubeOAuthTokenKey, "")
     val isLoggedIn = remember(innerTubeCookie, innerTubeOAuthToken) {
-        "SAPISID" in parseCookieString(innerTubeCookie) || innerTubeOAuthToken.isNotBlank()
+        !parseCookieString(innerTubeCookie)["SAPISID"].isNullOrBlank() || innerTubeOAuthToken.isNotBlank()
     }
 
     // Password-free sign-in through the Google accounts this TV already holds; the
@@ -443,10 +440,8 @@ import kotlin.math.roundToInt
         }
     }
 
-    val homeViewModel: HomeViewModel = hiltViewModel()
     val accountSettingsViewModel: AccountSettingsViewModel = hiltViewModel()
-    val accountName by homeViewModel.accountName.collectAsState()
-    val accountImageUrl by homeViewModel.accountImageUrl.collectAsState()
+    val (accountName, _) = rememberPreference(AccountNameKey, "")
 
     var backButtonFocused by remember { mutableStateOf(false) }
     val firstFocus = focusRequester ?: remember { FocusRequester() }
@@ -500,22 +495,11 @@ import kotlin.math.roundToInt
                             .background(MaterialTheme.colorScheme.surfaceVariant),
                         contentAlignment = Alignment.Center,
                     ) {
-                        if (isLoggedIn && accountImageUrl != null) {
-                            AsyncImage(
-                                model = accountImageUrl,
-                                contentDescription = null,
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .clip(CircleShape),
-                            )
-                        } else {
-                            Text(
-                                text = accountName.firstOrNull()?.uppercase() ?: "?",
-                                style = MaterialTheme.typography.headlineMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
+                        Text(
+                            text = if (isLoggedIn) accountName.firstOrNull()?.uppercase() ?: "?" else "?",
+                            style = MaterialTheme.typography.headlineMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
 
                     Column(modifier = Modifier.weight(1f)) {
@@ -564,7 +548,7 @@ import kotlin.math.roundToInt
             TvSettingsCategoryItem(
                 title = if (isLoggedIn) "Sign out" else "Sign in to YouTube Music",
                 subtitle = if (isLoggedIn)
-                    "Disconnect your account and clear synced content"
+                    "Disconnect this account and keep music saved on this device"
                 else
                     "Sign in with your Google account in a browser",
                 onClick = {
@@ -596,7 +580,7 @@ import kotlin.math.roundToInt
             if (librarySync) item {
                 TvSettingsCategoryItem(
                     title = "Refresh library",
-                    subtitle = "Re-sync liked songs, playlists, and subscribed artists",
+                    subtitle = "Refresh liked songs, albums, playlists and subscribed artists",
                     onClick = { tvCatalog?.refreshLibrary() },
                     icon = androidx.compose.material.icons.Icons.Filled.Refresh,
                 )

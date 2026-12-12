@@ -4,6 +4,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalContext
 import androidx.datastore.preferences.core.Preferences
 import com.auramusic.app.constants.*
+import com.auramusic.app.db.entities.Song
+import com.auramusic.app.extensions.filterExplicit as filterLocalExplicit
+import com.auramusic.app.extensions.filterVideoSongs as filterLocalVideos
 import com.auramusic.app.utils.dataStore
 import com.auramusic.innertube.YouTube
 import com.auramusic.innertube.models.*
@@ -34,7 +37,7 @@ internal class TvSession(p: Preferences) {
     }.getOrDefault(false)
     val sync = p[YtmSyncKey] ?: true
     private val personalized = p[UseLoginForBrowse] ?: true
-    private val explicit = p[HideExplicitKey] ?: false
+    val explicit = p[HideExplicitKey] ?: false
     private val video = p[HideVideoSongsKey] ?: false
 
     fun authenticated(feed: TvFeed) = signedIn && if (feed == TvFeed.Home) personalized else sync
@@ -42,6 +45,8 @@ internal class TvSession(p: Preferences) {
     // App observes these fields independently. Don't issue a request with a previous channel.
     fun ready() = YouTube.cookie.orEmpty() == cookie.orEmpty() && YouTube.oauthToken == token &&
         YouTube.dataSyncId == channel && (visitor == null || YouTube.visitorData == visitor)
+
+    fun filterLocal(items: List<Song>) = items.filterLocalExplicit(explicit).filterLocalVideos(video)
 
     fun filter(items: List<YTItem>) = items.filterOutNulls().filterExplicit(explicit).filterVideoSongs(video)
 }
@@ -55,7 +60,11 @@ internal data class TvFeedState(
     val failed: Boolean = false,
     val loaded: Boolean = false,
     val seen: Set<String> = emptySet(),
-)
+) {
+    val complete get() = loaded && !loading && !failed && next == null
+    // Never represent an in-flight or truncated collection as the whole playlist.
+    fun completeItems() = if (complete) rows.flatMap { it.items }.distinctBy { it.id } else emptyList()
+}
 
 internal fun TvFeedState.append(page: TvPage): TvFeedState {
     check(page.next == null || page.next != next && page.next !in seen && seen.size < 200)
@@ -79,21 +88,7 @@ internal class TvCatalog(val session: TvSession, private val scope: CoroutineSco
         // Do not treat the general library (FEmusic_liked_videos) as likes.
         // Verify an empty generated playlist against the alternate playlist route.
         if (feed != TvFeed.Likes || next != null) return fetch(feed.browseId)
-        val primary = try {
-            fetch(feed.browseId)
-        } catch (cancel: CancellationException) {
-            throw cancel
-        } catch (_: Exception) {
-            null
-        }
-        if (primary != null && (primary.rows.any { it.items.isNotEmpty() } || primary.next != null)) return primary
-        return try {
-            fetch("LM")
-        } catch (cancel: CancellationException) {
-            throw cancel
-        } catch (failure: Exception) {
-            primary ?: throw failure
-        }
+        return tvLikedPage(::fetch)
     }
 
     fun refreshLibrary() {
@@ -129,6 +124,19 @@ internal class TvCatalog(val session: TvSession, private val scope: CoroutineSco
     }
 }
 
+internal suspend fun tvLikedPage(fetch: suspend (String) -> TvPage): TvPage {
+    val primary = try {
+        fetch(TvFeed.Likes.browseId)
+    } catch (cancel: CancellationException) {
+        throw cancel
+    } catch (_: Exception) {
+        null
+    }
+    if (primary != null && (primary.rows.any { it.items.isNotEmpty() } || primary.next != null)) return primary
+    // If the alternate request fails we cannot conclude the account really is empty.
+    return fetch("LM")
+}
+
 internal val LocalTvCatalog = staticCompositionLocalOf<TvCatalog?> { null }
 
 @Composable
@@ -159,7 +167,8 @@ private fun BrowseResponse.sections() =
 internal fun BrowseResponse.homeRows(): TvPage {
     val first = sections()
     val more = continuationContents?.sectionListContinuation
-    val rows = checkNotNull(first?.contents ?: more?.contents).mapNotNull { entry ->
+    val sections = checkNotNull(first?.contents ?: more?.contents)
+    val rows = sections.mapNotNull { entry ->
         val carousel = entry.musicCarouselShelfRenderer
         val header = carousel?.header?.musicCarouselShelfBasicHeaderRenderer
         val shelf = entry.musicShelfRenderer
@@ -172,6 +181,7 @@ internal fun BrowseResponse.homeRows(): TvPage {
         val endpoint = header?.moreContentButton?.buttonRenderer?.navigationEndpoint?.browseEndpoint
         if (items.isEmpty()) null else TvShelfData(title, items, endpoint?.browseId ?: title)
     }
+    check(rows.isNotEmpty() || sections.isEmpty())
     return TvPage(rows, (first?.continuations ?: more?.continuations)?.getContinuation())
 }
 
@@ -179,19 +189,28 @@ internal fun BrowseResponse.libraryRows(feed: TvFeed): TvPage {
     val first = sections()
     val more = continuationContents
     val list = first?.contents ?: more?.sectionListContinuation?.contents
-    val grid = list?.firstNotNullOfOrNull { it.gridRenderer }
-    val cards = grid?.items ?: more?.gridContinuation?.items
-    val playlist = list?.firstNotNullOfOrNull { it.musicPlaylistShelfRenderer }
-    val shelf = list?.firstNotNullOfOrNull { it.musicShelfRenderer } ?: more?.musicShelfContinuation
-    val entries = playlist?.contents ?: more?.musicPlaylistShelfContinuation?.contents ?: shelf?.contents
-        ?: onResponseReceivedActions?.firstNotNullOfOrNull { it.appendContinuationItemsAction?.continuationItems }
-    val items = if (cards != null) {
-        cards.mapNotNull { card -> card.musicTwoRowItemRenderer?.let { LibraryPage.fromMusicTwoRowItemRenderer(it) ?: it.tvAlbum() } }
-    } else {
-        checkNotNull(entries).getItems().mapNotNull {
-            if (feed == TvFeed.Likes) PlaylistPage.fromMusicResponsiveListItemRenderer(it)
+    val grids = list.orEmpty().mapNotNull { it.gridRenderer }
+    val playlists = list.orEmpty().mapNotNull { it.musicPlaylistShelfRenderer }
+    val shelves = list.orEmpty().mapNotNull { it.musicShelfRenderer } + listOfNotNull(more?.musicShelfContinuation)
+    val actions = onResponseReceivedActions.orEmpty().mapNotNull { it.appendContinuationItemsAction?.continuationItems }
+    check(grids.isNotEmpty() || more?.gridContinuation != null || playlists.isNotEmpty() ||
+        more?.musicPlaylistShelfContinuation != null || shelves.any { it.contents != null } || actions.isNotEmpty())
+    val cards = grids.flatMap { it.items } + more?.gridContinuation?.items.orEmpty()
+    // Preserve all playlist sections and appended actions. A separate recommendations
+    // shelf beside a playlist is not part of the user's liked songs.
+    val entries = playlists.flatMap { it.contents } + more?.musicPlaylistShelfContinuation?.contents.orEmpty() +
+        (if (playlists.isEmpty() && more?.musicPlaylistShelfContinuation == null)
+            shelves.flatMap { it.contents.orEmpty() } else emptyList()) + actions.flatten()
+    val items = cards.mapNotNull { card ->
+        card.musicTwoRowItemRenderer?.let {
+            if (feed == TvFeed.Albums) it.tvAlbum() else LibraryPage.fromMusicTwoRowItemRenderer(it)
+        }
+    } + entries.getItems().mapNotNull {
+        when (feed) {
+            TvFeed.Likes -> PlaylistPage.fromMusicResponsiveListItemRenderer(it)
                 ?: LibraryPage.fromMusicResponsiveListItemRenderer(it)
-            else LibraryPage.fromMusicResponsiveListItemRenderer(it)
+            TvFeed.Albums -> it.tvAlbum()
+            else -> LibraryPage.fromMusicResponsiveListItemRenderer(it)
         }
     }
     val valid = items.filter {
@@ -203,13 +222,28 @@ internal fun BrowseResponse.libraryRows(feed: TvFeed): TvPage {
             else -> false
         }
     }
-    check(valid.isNotEmpty() || cards.isNullOrEmpty() && entries.isNullOrEmpty())
-    val next = entries?.getContinuation() ?: grid?.continuations?.getContinuation()
-        ?: more?.gridContinuation?.continuations?.getContinuation() ?: playlist?.continuations?.getContinuation()
+    val next = actions.flatten().getContinuation() ?: entries.getContinuation()
+        ?: grids.firstNotNullOfOrNull { it.continuations?.getContinuation() }
+        ?: more?.gridContinuation?.continuations?.getContinuation()
+        ?: playlists.firstNotNullOfOrNull { it.continuations?.getContinuation() }
         ?: more?.musicPlaylistShelfContinuation?.continuations?.getContinuation()
-        ?: shelf?.continuations?.getContinuation() ?: more?.sectionListContinuation?.continuations?.getContinuation()
-        ?: first?.continuations?.getContinuation()
+        ?: shelves.firstNotNullOfOrNull { it.continuations?.getContinuation() }
+        ?: more?.sectionListContinuation?.continuations?.getContinuation() ?: first?.continuations?.getContinuation()
+    check(valid.isNotEmpty() || cards.isEmpty() && entries.all { it.continuationItemRenderer != null } &&
+        (entries.isEmpty() || next != null))
     return TvPage(listOf(TvShelfData(feed.name, valid)), next)
+}
+
+private fun MusicResponsiveListItemRenderer.tvAlbum(): AlbumItem? {
+    val browseId = navigationEndpoint?.browseEndpoint?.browseId ?: return null
+    if (!isAlbum && !browseId.startsWith("MPREb_")) return null
+    return AlbumItem(
+        browseId = browseId, playlistId = "",
+        title = flexColumns.firstOrNull()?.musicResponsiveListItemFlexColumnRenderer?.text?.runs?.firstOrNull()?.text
+            ?: return null,
+        artists = null, thumbnail = thumbnail?.musicThumbnailRenderer?.getThumbnailUrl().orEmpty(),
+        explicit = badges?.any { it.musicInlineBadgeRenderer?.icon?.iconType == "MUSIC_EXPLICIT_BADGE" } == true,
+    )
 }
 
 private fun MusicTwoRowItemRenderer.tvAlbum(): AlbumItem? {

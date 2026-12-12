@@ -43,12 +43,17 @@ internal fun Player.seekWithinTvItem(forward: Boolean) {
     if (target != position) seekTo(target)
 }
 
-internal fun Player.seekToTvQueueWindow(uid: Any) {
-    if (!isCommandAvailable(Player.COMMAND_SEEK_TO_MEDIA_ITEM)) return
+internal fun Player.seekToTvQueueWindow(uid: Any): Boolean {
+    if (!isCommandAvailable(Player.COMMAND_SEEK_TO_MEDIA_ITEM) ||
+        !isCommandAvailable(Player.COMMAND_PLAY_PAUSE)) return false
     val timeline = currentTimeline
     val window = Timeline.Window()
     val index = (0 until timeline.windowCount).firstOrNull { timeline.getWindow(it, window).uid == uid }
-    if (index != null) seekToDefaultPosition(index)
+        ?: return false
+    seekToDefaultPosition(index)
+    if (currentMediaItemIndex != index) return false
+    play()
+    return true
 }
 
 @Composable

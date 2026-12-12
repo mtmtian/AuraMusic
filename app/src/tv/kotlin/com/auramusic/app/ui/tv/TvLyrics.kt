@@ -14,6 +14,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.MaterialTheme
@@ -56,12 +57,25 @@ internal fun TvLyrics(
     full: Boolean = false,
     tabsFocus: FocusRequester = FocusRequester.Default,
 ) {
+    key(lyrics) {
+        TvLyricLines(lyrics, positionMs, modifier, full, tabsFocus, rememberLazyListState())
+    }
+}
+
+@Composable
+internal fun TvLyricLines(
+    lyrics: String,
+    positionMs: Long,
+    modifier: Modifier,
+    full: Boolean,
+    tabsFocus: FocusRequester,
+    state: LazyListState,
+) {
     val timed = remember(lyrics) { LyricsUtils.parseLyrics(lyrics).filter { it.text.isNotBlank() }.sortedBy { it.time } }
     val lines = remember(lyrics, timed) {
         timed.map { it.text }.ifEmpty { lyrics.lines().filter(String::isNotBlank) }
     }
     val active = if (timed.isEmpty()) -1 else timed.indexOfLast { it.time <= positionMs }
-    val state = key(lyrics) { rememberLazyListState() }
     val scope = rememberCoroutineScope()
     val focusManager = LocalFocusManager.current
     val base = MaterialTheme.typography.headlineMedium
@@ -143,7 +157,8 @@ internal fun TvLyrics(
                     }
                 },
                 style = lyricStyle,
-                color = lerp(palette.onBackground, quiet, tvLyricContext(index, active)),
+                color = if (full) lerp(palette.onBackground, quiet, tvLyricContext(index, active))
+                    else palette.onBackground.copy(alpha = tvSplitLineAlpha(index, active)),
                 onTextLayout = { layout = it },
             )
         }
