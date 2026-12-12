@@ -21,7 +21,7 @@
 
 ## 设计如何取舍
 
-比较两种方向。一种把大封面和逐行歌词放在中心，另一种借鉴 [Spotify 电视端](https://newsroom.spotify.com/2023-11-09/find-your-favorite-audio-more-easily-with-the-redesigned-spotify-on-tv-experience/) 的常听入口与待播队列。用相同曲目、历史记录、画幅和起始焦点分别执行下表，记下按键次数、误触和找不到焦点的步骤。没有历史记录时再走一遍。先排除无法完成任务的方案，再比较操作成本和远距离辨识度。最终选择和放弃的理由记入 ADR。
+采用 A 的紧凑顶栏、大封面、分栏播放器与全屏歌词，保留 B 的浏览页队列入口。首次确认在来源列表播放，当前曲目再次确认打开播放器。详情与浏览页返回沿用条目焦点书签。布局和播放选择见 [ADR 0003](adr/0003-top-navigation-and-player-panels.md)。
 
 ## 验收路径
 
@@ -44,6 +44,8 @@
 
 在工作树根目录运行。相邻的 `../work` 保存本轮独立的 JDK 21、Gradle 9.4.1 缓存、镜像 init script 和测试脚本。构建脚本保留仓库的依赖版本，并把 Gradle JVM 限制到 4 GiB。逐项执行构建，避免多个变体的 Kotlin 编译或 R8 同时占用内存。
 
+二期原生布局以 1920×1080、320 dpi 时的 960×540dp 为参考尺寸。进入对照或复测前核对两侧 APK 的分辨率、曲目和界面状态。
+
 ```sh
 (cd ../wt-base && ../work/with-signing ../work/gradle-local \
   :app:assembleFossTvArm64Debug :app:processFossTvArm64ReleaseMainManifest \
@@ -51,6 +53,8 @@
 ../work/with-signing ../work/gradle-local :app:assembleFossTvArm64Projector
 ../work/with-signing ../work/gradle-local :app:assembleFossTvArmeabiProjector
 ../work/with-signing ../work/gradle-local :app:testFossTvArm64DebugUnitTest
+../work/with-signing ../work/gradle-local \
+  :app:assembleFossTvArm64Debug :app:assembleFossTvArm64DebugAndroidTest
 ```
 
 投影版使用应用标识 `com.auramusic.app.projector`，启动名称为 AuraMusic Projector。它使用 FOSS TV 源码和 release 的 R8 设定。签名从 `AURAMUSIC_PROJECTOR_KEYSTORE` 与 `AURAMUSIC_PROJECTOR_STORE_PASSWORD` 读取，别名为 `projector`。签名材料存放在独立工作区的 `../keys`。基线工作树仍是 `b71ede11`，本地 init script 给基线 debug APK 指定测试签名。基线 release 的合并清单用于核对正式包身份。
@@ -64,7 +68,7 @@ ANDROID_AVD_HOME="$work/avd" ANDROID_USER_HOME="$work/android-user" \
   -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect
 ```
 
-使用 `../work/tv-adb` 操作独立模拟器。该脚本只接受 `emulator-5570` 与 `emulator-5572`。在 1920×1080、320 dpi 下运行了无 Google Play 服务的 API 28 默认 ARM64 镜像，以及系统自带 Google Play 服务的 API 31 Android TV ARM64 镜像。系统在这个分辨率下报告 960×540dp，电视 Activity 沿用上游的应用内宽度归一化。下载记录保存官方元数据的校验和。ARM64 模拟器用于原生交互，32 位 ARM APK 用清单、签名和 ELF 静态核对。
+使用 `../work/tv-adb` 操作独立模拟器。该脚本只接受 `emulator-5570` 与 `emulator-5572`。API 28 默认 ARM64 镜像无 Google Play 服务，API 31 Android TV ARM64 镜像自带服务。电视 Activity 按 960dp 参考宽度归一化，保留应用内界面大小偏好。下载记录保存官方元数据校验和。ARM64 模拟器用于原生交互，32 位 ARM APK 用清单、签名和 ELF 静态核对。
 
 ```sh
 ../work/tv-adb install app/build/outputs/apk/fossTvArm64/projector/app-foss-tv-arm64-projector.apk
@@ -76,3 +80,8 @@ python3 ../work/remote.py ../evidence/p1/projector home-search \
 ```
 
 每轮用 `../work/remote.py` 记录按键后的焦点节点和原生截图。播放以媒体会话状态与 AudioTrack 状态为证据。基线截图、逐键日志、构建日志和清单差异位于 `../evidence/p1`。已覆盖与待测场景以当轮记录为准。
+
+## 第二期证据
+
+- 模拟器的逐项遥控器结果、构建日志与前后截图见 `../evidence/p2`，签名包和校验和见 `../evidence/apk`。测试 APK 用 `am instrument -w com.auramusic.app.debug.test/androidx.test.runner.AndroidJUnitRunner` 运行，网络播放记录和本地音频测试结果分别记录。
+- 真机上的 32 位 ARM 播放、遥控器连发速率和实际投影清晰度尚未验证。
