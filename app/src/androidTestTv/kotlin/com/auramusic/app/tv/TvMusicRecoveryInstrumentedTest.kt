@@ -17,8 +17,11 @@ import androidx.media3.common.Player
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.auramusic.app.constants.PersistentQueueKey
+import com.auramusic.app.models.MediaMetadata
 import com.auramusic.app.playback.MusicService
 import com.auramusic.app.playback.queues.ListQueue
+import com.auramusic.app.ui.tv.seekWithinTvItem
+import com.auramusic.app.ui.tv.tvDurationMs
 import com.auramusic.app.utils.dataStore
 import com.auramusic.app.utils.get
 import kotlinx.coroutines.runBlocking
@@ -62,7 +65,10 @@ class TvMusicRecoveryInstrumentedTest {
             bound = context.bindService(Intent(context, MusicService::class.java), connection, Context.BIND_AUTO_CREATE)
             assertTrue(bound && connected.await(15, TimeUnit.SECONDS))
             val ids = listOf("first", "second", "third")
-            val items = ids.map { MediaItem.Builder().setMediaId(it).setUri("asset:///unused").build() }
+            val items = ids.map { id ->
+                MediaItem.Builder().setMediaId(id).setUri("asset:///unused")
+                    .setTag(MediaMetadata(id, id, emptyList(), 130)).build()
+            }
             val restored = CountDownLatch(1)
             val listener = object : Player.Listener {
                 override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
@@ -91,6 +97,12 @@ class TvMusicRecoveryInstrumentedTest {
                 assertEquals(ids, (0 until player.mediaItemCount).map { player.getMediaItemAt(it).mediaId })
                 assertEquals(1, player.currentMediaItemIndex)
                 assertEquals(88_357L, player.currentPosition)
+                assertFalse(player.playWhenReady)
+                assertEquals(Player.STATE_IDLE, player.playbackState)
+                assertEquals(130_000L, player.tvDurationMs())
+                player.seekWithinTvItem(forward = true)
+                assertEquals(98_357L, player.currentPosition)
+                assertEquals(1, player.currentMediaItemIndex)
                 assertFalse(player.playWhenReady)
                 assertEquals(Player.STATE_IDLE, player.playbackState)
                 player.clearMediaItems()

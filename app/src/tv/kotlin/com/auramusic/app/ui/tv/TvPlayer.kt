@@ -79,7 +79,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.media3.common.C
 import androidx.media3.common.Player
 import androidx.media3.common.Timeline
 import com.auramusic.app.LocalPlayerConnection
@@ -344,7 +343,7 @@ fun TvPlayerScreen(
         val currentPlayer = player ?: return@LaunchedEffect
         while (true) {
             position = currentPlayer.currentPosition
-            duration = currentPlayer.duration.takeIf { it != C.TIME_UNSET } ?: 0L
+            duration = currentPlayer.tvDurationMs()
             delay(250)
         }
     }

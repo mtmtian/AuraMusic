@@ -35,12 +35,27 @@ import androidx.compose.ui.unit.dp
 import androidx.media3.common.Player
 import androidx.media3.common.Timeline
 import com.auramusic.app.R
+import com.auramusic.app.extensions.metadata
+
+// Media3 has no source duration yet when restoring a paused queue.
+internal fun Player.tvDurationMs(): Long {
+    val reported = duration
+    if (reported > 0) return reported
+    if (playbackState != Player.STATE_IDLE || playWhenReady) return 0L
+    return currentMediaItem?.metadata?.duration?.takeIf { it > 0 }?.times(1000L) ?: 0L
+}
 
 internal fun Player.seekWithinTvItem(forward: Boolean) {
-    if (!isCommandAvailable(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM) || !isCurrentMediaItemSeekable) return
+    val pausedQueue = playbackState == Player.STATE_IDLE && !playWhenReady
+    if (pausedQueue) {
+        if (!isCommandAvailable(Player.COMMAND_SEEK_TO_MEDIA_ITEM)) return
+    } else if (!isCommandAvailable(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM) || !isCurrentMediaItemSeekable) {
+        return
+    }
     val position = currentPosition
-    val target = tvSeekPosition(position, duration, forward) ?: return
-    if (target != position) seekTo(target)
+    val target = tvSeekPosition(position, tvDurationMs(), forward) ?: return
+    if (target == position) return
+    if (pausedQueue) seekTo(currentMediaItemIndex, target) else seekTo(target)
 }
 
 internal fun Player.seekToTvQueueWindow(uid: Any): Boolean {
