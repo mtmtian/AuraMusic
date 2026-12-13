@@ -43,6 +43,7 @@ import com.auramusic.innertube.models.EpisodeItem
          val fromLibrary: Boolean = false,
      ) : TvDestination()
      data class Artist(val id: String) : TvDestination()
+     data class ArtistSearch(val name: String) : TvDestination()
      data class Playlist(val id: String) : TvDestination()
  }
 
@@ -50,6 +51,8 @@ class TvNavigator(private val stack: MutableState<List<TvDestination>>) {
     val current: TvDestination get() = stack.value.last()
     val hasDetail: Boolean get() = stack.value.size > 1
     internal var closePanel by mutableStateOf<(() -> Unit)?>(null)
+
+    internal var artistReturn: TvArtistReturn? = null
 
     // A recommendation lookup may finish after Back, another selection or another launch.
     internal var selectionVersion = 0L
@@ -74,6 +77,10 @@ class TvNavigator(private val stack: MutableState<List<TvDestination>>) {
         selectionVersion++
         retryPendingEpisode = null
         pendingEpisode = episode
+        if (destination == TvDestination.Player) {
+            artistReturn = null
+            // Selecting a different song from an artist must not restore the old player on Back.
+        }
         if (current != destination) stack.value = stack.value + destination
     }
 
@@ -81,6 +88,7 @@ class TvNavigator(private val stack: MutableState<List<TvDestination>>) {
         selectionVersion++
         retryPendingEpisode = null
         pendingEpisode = null
+        artistReturn = null
         // Reset back-stack to a single top-level destination (Home/Library/Search/Settings).
         stack.value = listOf(destination)
     }

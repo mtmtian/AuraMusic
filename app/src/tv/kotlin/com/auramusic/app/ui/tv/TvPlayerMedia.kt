@@ -49,7 +49,10 @@ import kotlinx.coroutines.withContext
 
 internal data class TvVideoBinding(val request: TvContentRequest, val id: String, val guest: Boolean)
 
-internal class TvPlayerMedia(private val connection: PlayerConnection?, private val player: ExoPlayer?) {
+internal class TvPlayerMedia(private val connection: PlayerConnection?, private val player: ExoPlayer?, private val mv: TvMvIndex) {
+    fun belongsTo(connection: PlayerConnection?, player: ExoPlayer?) =
+        connection === this.connection && player === this.player && isCurrent(presentation.videoRequest)
+
     var presentation by mutableStateOf(TvPlayerPresentation())
         private set
     var metadata by mutableStateOf<MediaMetadata?>(null)
@@ -122,6 +125,11 @@ internal class TvPlayerMedia(private val connection: PlayerConnection?, private 
     fun videoResult(request: TvContentRequest, result: TvResolvedVideo?) {
         if (request != presentation.videoRequest || !isCurrent(request)) return
         resolved = result
+        val id = request.track.mediaId ?: return
+        when {
+            result != null -> mv.record(id, if (result.id == id) TvMv.Official else TvMv.Matched)
+            mv[id] != null -> mv.record(id, TvMv.Failed)
+        }
         presentation = presentation.videoResult(
             request, if (result == null) TvVideoAvailability.Unavailable else TvVideoAvailability.Available,
         )
@@ -134,6 +142,7 @@ internal class TvPlayerMedia(private val connection: PlayerConnection?, private 
         if (connection?.service?.installTvVideo(mediaId, result.id, result.source) == true) {
             binding = TvVideoBinding(request, result.id, guest = false)
         } else {
+            mv.record(mediaId, TvMv.Failed)
             presentation = presentation.videoResult(request, TvVideoAvailability.Failed)
         }
     }
@@ -151,12 +160,16 @@ internal class TvPlayerMedia(private val connection: PlayerConnection?, private 
     fun onVideoFrame(video: TvVideoBinding) {
         if (video != binding || !isCurrent(video.request)) return
         if (!video.guest && connection?.service?.currentTvVideoId(video.request.track.mediaId.orEmpty()) != video.id) return
+        if (!video.guest) video.request.track.mediaId?.let { id ->
+            mv.record(id, if (video.id == id) TvMv.Official else TvMv.Matched)
+        }
         presentation = presentation.videoResult(video.request, TvVideoAvailability.Ready)
     }
 
     fun onVideoFailure(video: TvVideoBinding) {
         if (video != binding || !isCurrent(video.request)) return
         binding = null
+        if (!video.guest) video.request.track.mediaId?.let { mv.record(it, TvMv.Failed) }
         presentation = presentation.videoResult(video.request, TvVideoAvailability.Failed)
         if (!video.guest) connection?.service?.removeTvVideo(video.request.track.mediaId.orEmpty())
     }
@@ -170,8 +183,10 @@ internal fun rememberTvPlayerMedia(
     hasQueue: Boolean,
     quality: VideoQuality,
     codec: VideoCodec,
+    restored: TvPlayerMedia? = null,
 ): TvPlayerMedia {
-    val media = remember(connection, player) { TvPlayerMedia(connection, player) }
+    val mv = LocalTvMvIndex.current
+    val media = remember(connection, player, mv) { restored ?: TvPlayerMedia(connection, player, mv) }
     val service = connection?.service
     DisposableEffect(media, player, service) {
         fun accept(item: MediaItem?, newOccurrence: Boolean = false) {
@@ -193,6 +208,7 @@ internal fun rememberTvPlayerMedia(
     val lyricsRequest = presentation.lyricsRequest
     val context = LocalContext.current.applicationContext
     LaunchedEffect(media, lyricsRequest) {
+        if (presentation.lyrics != TvLyricsAvailability.Unknown) return@LaunchedEffect
         val track = media.metadata ?: return@LaunchedEffect
         try {
             val helper = EntryPointAccessors.fromApplication(context, LyricsHelperEntryPoint::class.java).lyricsHelper()

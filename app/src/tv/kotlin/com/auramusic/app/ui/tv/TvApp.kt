@@ -441,6 +441,7 @@ enum class TvSection(val label: Int) {
            LocalTvHomeCatalog provides homeCatalog,
            LocalTvCatalog provides catalog,
            LocalTvNavigator provides navigator,
+           LocalTvMvIndex provides remember(catalog) { TvMvIndex() },
            LocalTvFocusVisit provides focusVisit,
        ) {
          Surface(
@@ -532,6 +533,12 @@ enum class TvSection(val label: Int) {
                                              playerConnection = playerConnection,
                                              onBackClick = { navigator.popBack() },
                                              focusRequester = overlayFocusRequester,
+                                             onNavigateUp = onUp,
+                                         )
+                                         is TvDestination.ArtistSearch -> TvSearchScreen(
+                                             playerConnection = playerConnection,
+                                             focusRequester = overlayFocusRequester,
+                                             initialArtist = currentDestination.name,
                                              onNavigateUp = onUp,
                                          )
                                          is TvDestination.Artist -> TvArtistDetailScreen(
@@ -964,7 +971,7 @@ fun TvHomeScreen(
                 Text("On this device", style = MaterialTheme.typography.titleMedium)
                 TvShelf("device", songs.take(20), { it.id }) { song, modifier ->
                     TvMediaTile(song.title, song.artists.joinToString(", ") { it.name }, song.thumbnailUrl,
-                        modifier, current = song.id == nowPlaying?.id, onFocused = { focusedItem = null }) {
+                        modifier, current = song.id == nowPlaying?.id, mv = LocalTvMvIndex.current[song.id], onFocused = { focusedItem = null }) {
                         TvPlayback.playLibrarySong(playerConnection, navigator, song)
                     }
                 }
@@ -1095,6 +1102,7 @@ fun YouTubeMediaCard(
     TvMediaTile(
         item.tvTitle, item.tvSubtitle, item.thumbnail,
         modifier = modifier, ratio = thumbnailRatio, round = item is ArtistItem, current = current,
+        mv = tvMv(item as? SongItem),
         onFocused = {
             onFocusChanged?.invoke(
                 FocusedItemInfo(
@@ -1285,7 +1293,7 @@ fun TvLibraryScreen(
                                 }
                                 if (item is SongItem) {
                                     TvTrackRow(item.title, item.tvSubtitle, item.thumbnail, item.tvMetadata,
-                                        item.id == current?.id, modifier.width(408.dp)) {
+                                        item.id == current?.id, modifier.width(408.dp), mv = tvMv(item)) {
                                         if (!TvPlayback.openCurrent(playerConnection, navigator, item.id)) playLiked(false, ordinal)
                                     }
                                 } else if (item is YTItem) {
@@ -1298,7 +1306,7 @@ fun TvLibraryScreen(
                                     TvTrackRow(
                                         item.title, item.artists.joinToString(", ") { it.name }, item.thumbnailUrl,
                                         item.song.duration.takeIf { it > 0 }?.let { makeTimeString(it * 1000L) },
-                                        item.id == current?.id, modifier.width(408.dp),
+                                        item.id == current?.id, modifier.width(408.dp), mv = LocalTvMvIndex.current[item.id],
                                     ) {
                                         if (!TvPlayback.openCurrent(playerConnection, navigator, item.id)) playLiked(false, ordinal)
                                     }
@@ -1320,7 +1328,7 @@ private fun TvSearchLibraryTile(item: LocalItem, modifier: Modifier, onClick: ()
         is Album -> TvMediaTile(item.album.title, item.artists.joinToString(", ") { it.name }, item.album.thumbnailUrl, modifier, onClick = onClick)
         is Artist -> TvMediaTile(item.artist.name, "", item.artist.thumbnailUrl, modifier, round = true, onClick = onClick)
         is Playlist -> TvMediaTile(item.playlist.name, "", item.songThumbnails.firstOrNull(), modifier, onClick = onClick)
-        is Song -> TvMediaTile(item.title, item.artists.joinToString(", ") { it.name }, item.thumbnailUrl, modifier, onClick = onClick)
+        is Song -> TvMediaTile(item.title, item.artists.joinToString(", ") { it.name }, item.thumbnailUrl, modifier, mv = LocalTvMvIndex.current[item.id], onClick = onClick)
     }
 }
 
@@ -1330,11 +1338,19 @@ private fun TvSearchLibraryTile(item: LocalItem, modifier: Modifier, onClick: ()
 @Composable
 fun TvSearchScreen(
     playerConnection: PlayerConnection?,
+    initialArtist: String? = null,
     focusRequester: FocusRequester? = null,
     onNavigateUp: (() -> Unit)? = null,
 ) {
     val navigator = LocalTvNavigator.current
-    val tvSearchViewModel: TvSearchViewModel = hiltViewModel()
+    val tvSearchViewModel: TvSearchViewModel = if (initialArtist == null) hiltViewModel()
+        else hiltViewModel(key = "tv-artist-search")
+    LaunchedEffect(initialArtist) {
+        if (initialArtist != null && tvSearchViewModel.query.value != initialArtist) {
+            tvSearchViewModel.filter.value = FILTER_ARTIST
+            tvSearchViewModel.updateQuery(initialArtist)
+        }
+    }
     val query = tvSearchViewModel.query.collectAsState().value
     val filter = tvSearchViewModel.filter.collectAsState().value
     val searchResults = tvSearchViewModel.searchResults.collectAsState().value
@@ -1777,7 +1793,8 @@ private fun TvSearchResultItem(item: LocalItem, onClick: () -> Unit, modifier: M
         is Playlist -> item.songCount.toString()
         is Song -> item.artists.joinToString(", ") { it.name }
     }
-    TvTrackRow(item.title, subtitle, item.thumbnailUrl, null, current, modifier, onClick = onClick)
+    TvTrackRow(item.title, subtitle, item.thumbnailUrl, null, current, modifier,
+        mv = if (item is Song) LocalTvMvIndex.current[item.id] else null, onClick = onClick)
 }
 
 @Composable
@@ -1785,7 +1802,7 @@ private fun TvYTSearchResultItem(item: YTItem, onClick: () -> Unit, modifier: Mo
     TvTrackRow(
         item.title, item.tvSubtitle, item.thumbnail,
         (item as? SongItem)?.duration?.let { makeTimeString(it * 1000L) },
-        current, modifier, onClick = onClick,
+        current, modifier, mv = tvMv(item as? SongItem), onClick = onClick,
     )
 }
 

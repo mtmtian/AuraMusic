@@ -22,4 +22,7 @@
     <string name="tv_retry_lyrics">Retry lyrics</string>
     <string name="tv_backspace">Backspace</string>
     <string name="tv_cursor_hint">← → Move cursor   ·   OK Keyboard   ·   Back Finish</string>
+    <string name="tv_official_mv">Official music video</string>
+    <string name="tv_matched_mv">Matching music video available</string>
+    <string name="tv_mv_failed">The video could not be loaded</string>
 </resources>

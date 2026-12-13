@@ -192,6 +192,7 @@ internal fun TvQueueItem(
         isCurrentSong,
         modifier.then(if (focusRequester == null) Modifier else Modifier.focusRequester(focusRequester))
             .onFocusChanged { if (it.isFocused) onFocused() },
+        mv = LocalTvMvIndex.current[window.mediaItem.mediaId],
         onClick = onClick,
     )
 }
@@ -323,14 +324,22 @@ fun TvPlayerScreen(
     val (captionsOn, setCaptionsOn) = rememberPreference(SubtitlesEnabledKey, true)
     val quality = VideoQuality.fromName(qualityName)
     val codec = VideoCodec.fromName(codecName)
-    val media = rememberTvPlayerMedia(pc, player, videoEnabled, if (guest) videoQueue.isNotEmpty() else windows.isNotEmpty(), quality, codec)
+    val artistVisit = remember(pc, player) {
+        navigator.artistReturn?.takeIf {
+            it.window == windows.getOrNull(index)?.uid && it.media.belongsTo(pc, player)
+        }
+    }
+    LaunchedEffect(player) { if (player != null) navigator.artistReturn = null }
+    val media = rememberTvPlayerMedia(pc, player, videoEnabled,
+        if (guest) videoQueue.isNotEmpty() else windows.isNotEmpty(), quality, codec, artistVisit?.media)
     val presentation = media.presentation
     val track = media.metadata
     val label = track?.let { rememberTvTrackLabel(it) }
     val lyrics = media.lyrics
     val content = presentation.content
     val trackKey = presentation.track
-    var fullscreenState by remember(trackKey) { mutableStateOf(TvPlayerFullscreenState(trackKey)) }
+    val restored = artistVisit?.takeIf { it.mode.track == trackKey }
+    var fullscreenState by remember(trackKey) { mutableStateOf(restored?.mode ?: TvPlayerFullscreenState(trackKey)) }
     var overlay by remember(trackKey) { mutableStateOf<TvPlayerOverlay?>(null) }
     var splitPaneFocused by remember(trackKey) { mutableStateOf(false) }
     var qualityTransition by remember(trackKey) { mutableStateOf(false) }
@@ -383,6 +392,33 @@ fun TvPlayerScreen(
         interaction++
     }
 
+    val credits = remember(track) { tvCredits(track?.artists.orEmpty()) }
+    val artistFocus = remember { FocusRequester() }
+    var pickingArtist by remember(trackKey) { mutableStateOf(false) }
+    var restoreArtist by remember(trackKey) { mutableStateOf(restored != null) }
+    fun visitArtist(credit: com.auramusic.app.models.MediaMetadata.Artist) {
+        pickingArtist = false
+        val uid = windows.getOrNull(index)?.uid
+        if (uid != null) navigator.artistReturn = TvArtistReturn(uid, media, fullscreenState)
+        navigator.navigate(credit.destination())
+    }
+    fun openArtists() {
+        overlay = null
+        wakeControls()
+        if (credits.size == 1) visitArtist(credits.single()) else pickingArtist = true
+    }
+    val canVisit = credits.isNotEmpty() && controlsVisible && overlay == null && !pickingArtist && !timerOpen
+    val artistModifier = if (!canVisit) Modifier else Modifier
+        .focusRequester(artistFocus)
+        .focusProperties { down = playFocus; right = playFocus }
+        .onFocusChanged { if (it.isFocused) focusedTransport = artistFocus }
+        .clickable { openArtists() }
+    if (pickingArtist) TvArtistPicker(credits, ::visitArtist) {
+        pickingArtist = false
+        requestedFocus = artistFocus
+        wakeControls()
+    }
+
     fun openOverlay(which: TvPlayerOverlay, origin: FocusRequester) {
         overlayOrigin = origin
         wakeControls()
@@ -413,7 +449,12 @@ fun TvPlayerScreen(
     LaunchedEffect(trackKey, full, track != null, hasOnlyQueue) {
         if (!full) overlay = null
         withFrameNanos { }
-        if (overlay == null && !splitPaneFocused && !timerOpen) primaryStart.requestFocus()
+        if (overlay == null && !splitPaneFocused && !timerOpen) {
+            if (!restoreArtist || !runCatching { artistFocus.requestFocus() }.getOrDefault(false)) {
+                primaryStart.requestFocus()
+            }
+            restoreArtist = false
+        }
     }
     LaunchedEffect(content) {
         if (splitPaneFocused && !full) {
@@ -430,11 +471,12 @@ fun TvPlayerScreen(
         }
         requestedFocus = null
     }
-    LaunchedEffect(full, trackKey, advancing, retryable, interaction, overlay, timerOpen, content, splitPaneFocused) {
+    LaunchedEffect(full, trackKey, advancing, retryable, interaction, overlay, timerOpen, content, splitPaneFocused, pickingArtist) {
         controlsVisible = true
         val canHide = full || (content == TvContent.Lyrics && !splitPaneFocused)
-        if (canHide && advancing && !retryable && overlay == null && !timerOpen) {
+        if (canHide && advancing && !retryable && overlay == null && !timerOpen && !pickingArtist) {
             delay(if (full) 5000L else TV_SPLIT_IDLE_MS)
+            if (focusedTransport === artistFocus) playFocus.requestFocus()
             controlsVisible = false
         }
     }
@@ -572,7 +614,7 @@ fun TvPlayerScreen(
                     } else if (presentation.resolvingCover) {
                         TvLoadingScreen()
                     } else if (label != null) {
-                        TvCenteredArt(label, Modifier.padding(bottom = 104.dp))
+                        TvCenteredArt(label, Modifier.padding(bottom = 104.dp), artistModifier)
                     }
                 }
                 if (label != null) {
@@ -590,10 +632,10 @@ fun TvPlayerScreen(
                                 .padding(horizontal = 24.dp, vertical = 10.dp),
                             verticalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
-                            if (content != TvContent.Cover) TvPlayerTitle(label.title, label.artists, Color.White)
+                            if (content != TvContent.Cover) TvPlayerTitle(label, artistModifier, Color.White)
                             TvTransport(
                                 modifier = Modifier.align(Alignment.CenterHorizontally),
-                                playFocus = playFocus, size = 40.dp, enabled = overlay == null, isPlaying = isPlaying, retryable = retryable,
+                                playFocus = playFocus, artistFocus = artistFocus.takeIf { canVisit }, size = 40.dp, enabled = overlay == null, isPlaying = isPlaying, retryable = retryable,
                                 skip = skip, seek = seek, togglePlay = togglePlay,
                                 onFocused = { focusedTransport = it },
                             ) {
@@ -648,14 +690,14 @@ fun TvPlayerScreen(
                 TvSplitStage(
                     label, position, duration, queue = content == TvContent.Queue,
                     opacity = { if (content == TvContent.Lyrics) controlOpacity else 1f },
-                    seek = seek,
+                    seek = seek, artistModifier = artistModifier,
                     progressModifier = Modifier.focusRequester(seekFocus)
                         .focusProperties { down = playFocus; up = contentFocus },
                     controls = { leftWidth ->
                         if (track != null) {
                             TvTransport(
                                 modifier = Modifier.align(Alignment.CenterHorizontally).focusProperties { up = seekFocus },
-                                playFocus = playFocus, upFocus = seekFocus, size = (leftWidth / 6).coerceAtMost(36.dp),
+                                playFocus = playFocus, upFocus = seekFocus, artistFocus = artistFocus.takeIf { canVisit }, size = (leftWidth / 6).coerceAtMost(36.dp),
                                 enabled = true, isPlaying = isPlaying, retryable = retryable,
                                 skip = skip, seek = seek, togglePlay = togglePlay,
                             )
@@ -733,6 +775,7 @@ fun TvPlayerScreen(
                     captionsOn = captionsOn,
                     onClose = ::closeOverlay,
                     onContent = ::selectContent,
+                    onArtists = if (credits.isNotEmpty()) ::openArtists else null,
                     onRetryLyrics = if (media.lyricFailed) ({ media.retryLyrics(); closeOverlay() }) else null,
                     onQuality = ::applyQuality,
                     onCaptions = { setCaptionsOn(it); closeOverlay() },
@@ -810,12 +853,12 @@ private fun Key.isTvNavigationKey(): Boolean = when (this) {
 }
 
 @Composable
-internal fun TvPlayerTitle(title: String, artists: String, tint: Color = MaterialTheme.colorScheme.onSurface) {
-    Text(title, style = MaterialTheme.typography.headlineSmall.copy(
-        lineBreak = androidx.compose.ui.text.style.LineBreak.Heading,
-    ), fontWeight = FontWeight.Bold, color = tint)
-    Text(artists, style = MaterialTheme.typography.bodyMedium, maxLines = 1,
-        overflow = TextOverflow.Ellipsis, color = tint.copy(alpha = 0.8f))
+internal fun TvPlayerTitle(track: TvTrackLabel, artist: Modifier, tint: Color = MaterialTheme.colorScheme.onSurface) {
+    TvSongTitle(track.title, LocalTvMvIndex.current[track.id], tint,
+        MaterialTheme.typography.headlineSmall.copy(
+            lineBreak = androidx.compose.ui.text.style.LineBreak.Heading, fontWeight = FontWeight.Bold,
+        ), lines = 2)
+    TvArtistLine(track.artists, tint.copy(alpha = 0.8f), artist)
 }
 
 @Composable
@@ -844,6 +887,7 @@ private fun TvTransport(
     seek: (Boolean) -> Unit,
     togglePlay: () -> Unit,
     upFocus: FocusRequester? = null,
+    artistFocus: FocusRequester? = null,
     onFocused: (FocusRequester) -> Unit = {},
     extra: @Composable () -> Unit = {},
 ) {
@@ -859,7 +903,8 @@ private fun TvTransport(
         verticalAlignment = Alignment.CenterVertically) {
         TvPlayerControlButton(
             { skip(false) }, Icons.Filled.SkipPrevious, contentDescription = stringResource(R.string.previous),
-            size = size, modifier = button, focusRequester = previousFocus, onFocused = { onFocused(previousFocus) },
+            size = size, modifier = button.focusProperties { if (artistFocus != null) left = artistFocus },
+            focusRequester = previousFocus, onFocused = { onFocused(previousFocus) },
         )
         TvPlayerControlButton(
             { seek(false) }, Icons.Filled.FastRewind, contentDescription = stringResource(R.string.seek_backward_dynamic),
@@ -1059,6 +1104,7 @@ private fun TvFullscreenPanel(
     captionsOn: Boolean,
     onClose: () -> Unit,
     onContent: (TvContent) -> Unit,
+    onArtists: (() -> Unit)?,
     onRetryLyrics: (() -> Unit)?,
     onQuality: (VideoQuality) -> Unit,
     onCaptions: (Boolean) -> Unit,
@@ -1091,6 +1137,12 @@ private fun TvFullscreenPanel(
                     TvPlayerOptionRow(stringResource(label), selected,
                         if (selected) Modifier.focusRequester(focus) else Modifier
                     ) { onContent(choice) }
+                }
+                if (onArtists != null) {
+                    TvSecondaryButton(stringResource(R.string.artists), Modifier.fillMaxWidth(), onClick = onArtists)
+                }
+                if (LocalTvMvIndex.current[presentation.track.mediaId] == TvMv.Failed) {
+                    Text(stringResource(R.string.tv_mv_failed), style = MaterialTheme.typography.bodySmall)
                 }
                 if (onRetryLyrics != null) {
                     TvSecondaryButton(stringResource(R.string.tv_retry_lyrics), Modifier.fillMaxWidth(), onClick = onRetryLyrics)

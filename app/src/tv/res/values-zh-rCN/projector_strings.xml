@@ -22,4 +22,7 @@
     <string name="tv_retry_lyrics">重试歌词</string>
     <string name="tv_backspace">退格</string>
     <string name="tv_cursor_hint">← → 移动光标　确认打开键盘　返回结束编辑</string>
+    <string name="tv_official_mv">官方 MV</string>
+    <string name="tv_matched_mv">有匹配的 MV 可播放</string>
+    <string name="tv_mv_failed">MV 暂时无法载入</string>
 </resources>

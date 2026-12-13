@@ -191,6 +191,13 @@ class TvSplitStageInstrumentedTest {
                 }
             }
             await { list.layoutInfo.totalItemsCount == verse.size && seekBounds.value.width > 0 && alpha.floatValue == 1f }
+            // The first API 28 layout may precede the immersive window's inset callback.
+            if (record) {
+                val window = instrumentation.targetContext.resources.displayMetrics
+                if (window.widthPixels == 1920 && window.density == 2f) {
+                    await { anchors.value.left == 896f && anchors.value.bottom == 880f }
+                }
+            }
             val pane = anchors.value
             assertTrue(pane.height > 0)
             capture("first")

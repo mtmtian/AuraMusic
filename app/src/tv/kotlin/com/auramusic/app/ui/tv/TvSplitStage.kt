@@ -9,8 +9,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -36,16 +34,15 @@ internal fun rememberTvTrackLabel(track: MediaMetadata): TvTrackLabel = remember
 }
 
 @Composable
-internal fun TvCenteredArt(track: TvTrackLabel, modifier: Modifier = Modifier) {
+internal fun TvCenteredArt(track: TvTrackLabel, modifier: Modifier = Modifier, artist: Modifier = Modifier) {
     BoxWithConstraints(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         val width = minOf(288.dp, maxWidth * 0.72f, (maxHeight - 92.dp).coerceAtLeast(96.dp))
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
             TvCover(track.thumbnailUrl, Modifier.size(width))
-            Text(track.title, Modifier.fillMaxWidth(0.76f), style = MaterialTheme.typography.headlineSmall,
-                textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            if (track.artists.isNotBlank()) Text(track.artists, Modifier.fillMaxWidth(0.76f),
-                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            TvSongTitle(track.title, LocalTvMvIndex.current[track.id], MaterialTheme.colorScheme.onSurface,
+                MaterialTheme.typography.headlineSmall, Modifier.fillMaxWidth(0.76f), lines = 2, center = true)
+            if (track.artists.isNotBlank()) TvArtistLine(track.artists, MaterialTheme.colorScheme.onSurfaceVariant,
+                artist.widthIn(max = maxWidth * 0.76f), center = true)
         }
     }
 }
@@ -61,6 +58,7 @@ internal fun TvSplitStage(
     opacity: () -> Float = { 0f },
     seek: ((Boolean) -> Unit)? = null,
     progressModifier: Modifier = Modifier,
+    artistModifier: Modifier = Modifier,
     controls: (@Composable ColumnScope.(Dp) -> Unit)? = null,
     paneModifier: Modifier = Modifier,
     tabs: (@Composable () -> Unit)? = null,
@@ -84,7 +82,7 @@ internal fun TvSplitStage(
             ) {
                 if (track != null) {
                     TvCover(track.thumbnailUrl, Modifier.size(width).tvArrive(track.id, y = 5.dp))
-                    TvPlayerTitle(track.title, track.artists)
+                    TvPlayerTitle(track, artistModifier)
                     TvPlayerProgress(
                         position, duration.coerceAtLeast(0L), seek ?: {},
                         progressModifier.focusProperties { canFocus = seek != null },

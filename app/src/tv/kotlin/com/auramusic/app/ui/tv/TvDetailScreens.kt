@@ -699,7 +699,12 @@ private fun SongRowItem(
 ) {
     TvTrackRow(
         displaySong.title, displaySong.artists, displaySong.thumbnailUrl, displaySong.duration, isCurrent,
-        modifier, index, displaySong.explicit, onClick,
+        modifier, index, displaySong.explicit,
+        mv = when (displaySong) {
+            is DisplaySong.YouTubeSong -> tvMv(displaySong.songItem)
+            is DisplaySong.LocalSong -> LocalTvMvIndex.current[displaySong.id]
+        },
+        onClick = onClick,
     )
 }
 

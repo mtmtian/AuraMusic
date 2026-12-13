@@ -106,6 +106,7 @@ internal fun TvMediaTile(
     ratio: Float = 1f,
     round: Boolean = false,
     current: Boolean = false,
+    mv: TvMv? = null,
     onFocused: () -> Unit = {},
     onClick: () -> Unit,
 ) {
@@ -132,11 +133,10 @@ internal fun TvMediaTile(
                 )
             }
         }
-        Text(
-            title, Modifier.padding(start = 3.dp, top = 3.dp, end = 3.dp)
-                .then(if (focused && LocalTvMotion.current) Modifier.basicMarquee(iterations = 1) else Modifier),
-            color = if (current) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onBackground,
-            style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        TvSongTitle(
+            title, mv, if (current) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onBackground,
+            MaterialTheme.typography.titleSmall, Modifier.padding(start = 3.dp, top = 3.dp, end = 3.dp),
+            marquee = if (focused && LocalTvMotion.current) Modifier.basicMarquee(iterations = 1) else Modifier,
         )
         if (subtitle.isNotBlank()) {
             Text(
@@ -158,6 +158,7 @@ internal fun TvTrackRow(
     modifier: Modifier = Modifier,
     index: Int? = null,
     explicit: Boolean = false,
+    mv: TvMv? = null,
     onClick: () -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
@@ -196,8 +197,7 @@ internal fun TvTrackRow(
             }
         }
         Column(Modifier.weight(1f)) {
-            Text(title, color = foreground, style = MaterialTheme.typography.titleSmall,
-                maxLines = 2, overflow = TextOverflow.Ellipsis)
+            TvSongTitle(title, mv, foreground, MaterialTheme.typography.titleSmall, lines = 2)
             Text(subtitle, color = secondary, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         if (explicit) Icon(painterResource(R.drawable.explicit), "Explicit", Modifier.size(14.dp), tint = secondary)
