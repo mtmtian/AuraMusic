@@ -569,6 +569,8 @@ fun TvPlayerScreen(
                             ),
                             full = true, activeColor = lyricPalette?.active,
                         )
+                    } else if (presentation.resolvingCover) {
+                        TvLoadingScreen()
                     } else if (label != null) {
                         TvCenteredArt(label, Modifier.padding(bottom = 104.dp))
                     }

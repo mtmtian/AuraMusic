@@ -59,6 +59,9 @@ internal data class TvPlayerPresentation(
     val videoRequest get() = TvContentRequest(track, videoGeneration)
     val lyricsRequest get() = TvContentRequest(track, lyricsGeneration)
     val hasLyrics get() = lyrics == TvLyricsAvailability.Synced || lyrics == TvLyricsAvailability.Plain
+    val resolvingCover get() = content == TvContent.Cover && manual != TvContent.Cover &&
+        (lyrics == TvLyricsAvailability.Unknown || videoEnabled &&
+            (video == TvVideoAvailability.Unknown || video == TvVideoAvailability.Available))
     val canChooseVideo get() = track.mediaId != null && videoEnabled &&
         (video == TvVideoAvailability.Available || video == TvVideoAvailability.Ready)
     val wantsVideo get() = canChooseVideo && (manual == null || manual == TvContent.Video)

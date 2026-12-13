@@ -61,6 +61,7 @@ internal fun TvPlaybackWindow(playing: Boolean): Boolean {
 internal fun TvIdlePlayer(connection: PlayerConnection, track: MediaMetadata) {
     val app = LocalView.current.context.applicationContext
     var lyrics by remember(track.id) { mutableStateOf<String?>(null) }
+    var loading by remember(track.id) { mutableStateOf(true) }
     var position by remember(track.id) { mutableStateOf(0L) }
     LaunchedEffect(track.id) {
         try {
@@ -74,6 +75,7 @@ internal fun TvIdlePlayer(connection: PlayerConnection, track: MediaMetadata) {
         } catch (_: Exception) {
             lyrics = null
         }
+        loading = false
     }
     LaunchedEffect(connection, track.id) {
         while (isActive) {
@@ -81,7 +83,7 @@ internal fun TvIdlePlayer(connection: PlayerConnection, track: MediaMetadata) {
             delay(250)
         }
     }
-    TvQuietSplit(track, lyrics, position, connection.player.duration)
+    if (loading) TvLoadingScreen() else TvQuietSplit(track, lyrics, position, connection.player.duration)
 }
 
 @Composable
