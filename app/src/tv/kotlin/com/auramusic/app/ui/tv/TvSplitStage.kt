@@ -42,7 +42,7 @@ internal fun TvCenteredArt(track: TvTrackLabel, modifier: Modifier = Modifier, a
             TvSongTitle(track.title, LocalTvMvIndex.current[track.id], MaterialTheme.colorScheme.onSurface,
                 MaterialTheme.typography.headlineSmall, Modifier.fillMaxWidth(0.76f), lines = 2, center = true)
             if (track.artists.isNotBlank()) TvArtistLine(track.artists, MaterialTheme.colorScheme.onSurfaceVariant,
-                artist.widthIn(max = maxWidth * 0.76f), center = true)
+                artist.widthIn(max = this@BoxWithConstraints.maxWidth * 0.76f), center = true)
         }
     }
 }
