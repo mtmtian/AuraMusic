@@ -5,8 +5,8 @@
 
 package com.auramusic.app.ui.tv
 
-import com.auramusic.app.data.loadTvAlbum
-import com.auramusic.app.data.needsTvAlbum
+import com.auramusic.app.tv.loadTvAlbum
+import com.auramusic.app.tv.needsTvAlbum
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
