@@ -19,6 +19,16 @@ class TvSearchCursorTest {
         assertEquals(8, query.copy(selection = TextRange(8)).tvMove(true).selection.start)
     }
 
+    @Test fun openingTvKeyboardRestoresOnlyItsInitialJumpToTheEnd() {
+        val anchor = TextFieldValue("Offline sudy", TextRange(9))
+        val reset = anchor.copy(selection = TextRange(anchor.text.length))
+        assertEquals(anchor, reset.tvRestoreCursor(anchor))
+        val typed = TextFieldValue("Offline study", TextRange(10))
+        val moved = anchor.copy(selection = TextRange(4))
+        val composing = reset.copy(composition = TextRange(8, 12))
+        for (next in listOf(typed, moved, composing)) assertSame(next, next.tvRestoreCursor(anchor))
+    }
+
     @Test fun imeKeepsMarkedText() {
         val active = TextFieldValue("晴tian", TextRange(5), TextRange(1, 5))
         assertSame(active, active.tvMove(false))

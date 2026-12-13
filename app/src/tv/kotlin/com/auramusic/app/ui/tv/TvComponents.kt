@@ -352,6 +352,15 @@ internal fun TvTextField(
     val field = remember { FocusRequester() }
     val erase = remember { FocusRequester() }
     val remote = editing && !keyboardVisible && input.composition == null
+    var openingCursor by remember { mutableStateOf<TextFieldValue?>(null) }
+    LaunchedEffect(editing, keyboardVisible) {
+        if (editing && keyboardVisible) {
+            val anchor = openingCursor ?: return@LaunchedEffect
+            androidx.compose.runtime.withFrameNanos { }
+            input = input.tvRestoreCursor(anchor)
+            openingCursor = null
+        } else if (!editing) openingCursor = null
+    }
     TvBackPanel(remote) {
         field.requestFocus()
         onEdit(false)
@@ -385,6 +394,7 @@ internal fun TvTextField(
                     Key.DirectionUp -> focusManager.moveFocus(FocusDirection.Up)
                     Key.DirectionCenter, Key.Enter -> {
                         if (event.nativeKeyEvent.repeatCount == 0) {
+                            openingCursor = input
                             if (editing) keyboard?.show() else onEdit(true)
                         }
                         true
@@ -398,6 +408,8 @@ internal fun TvTextField(
                 TvSecondaryButton(stringResource(R.string.tv_backspace),
                     Modifier.focusRequester(erase).focusProperties { up = field }) {
                     update(input.tvBackspace())
+                    // Refocusing an editable field can reopen the IME by itself.
+                    openingCursor = input
                     field.requestFocus()
                 }
                 Text(stringResource(R.string.tv_cursor_hint), style = MaterialTheme.typography.bodySmall)
