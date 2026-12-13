@@ -8,7 +8,7 @@ import java.util.Locale
 // Keep UTF-16 offsets for the IME but move by user-perceived characters.
 private fun TextFieldValue.boundary(forward: Boolean): Int {
     val cursor = selection.start
-    val iterator = BreakIterator.getCharacterInstance(Locale.ROOT).apply { setText(text) }
+    val iterator = BreakIterator.getCharacterInstance(Locale.ROOT).also { it.setText(text) }
     val next = if (forward) iterator.following(cursor) else iterator.preceding(cursor)
     return if (next == BreakIterator.DONE) cursor else next
 }
