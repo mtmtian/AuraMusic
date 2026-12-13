@@ -42,7 +42,12 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextMeasurer
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.text.ParagraphStyle
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -92,7 +97,7 @@ internal fun TvLyricLines(
         fontSize = base.fontSize * if (full) (38f / 22f) else (28f / 22f),
         lineHeight = base.lineHeight * if (full) (48f / 26f) else (36f / 26f),
         fontFamily = TvManrope,
-        fontWeight = FontWeight.Bold,
+        fontWeight = FontWeight.ExtraBold,
         textAlign = TextAlign.Left,
         lineBreak = LineBreak.Heading,
     )
@@ -101,8 +106,10 @@ internal fun TvLyricLines(
     val translationHeight = base.lineHeight * if (full) (30f / 26f) else (23f / 26f)
     val scrollStep = with(LocalDensity.current) { (lyricStyle.lineHeight.toPx() + spacing.toPx()) * 3 }
     // Recheck the current line when the transport reappears over the lower part of the screen.
-    val viewportHeight by remember(state) { derivedStateOf { state.layoutInfo.viewportSize.height } }
-    LaunchedEffect(state, lyrics, active, viewportHeight, motion, lyricStyle) {
+    val viewportSize by remember(state) { derivedStateOf { state.layoutInfo.viewportSize } }
+    val viewportHeight = viewportSize.height
+    val measurer = rememberTextMeasurer(cacheSize = 0)
+    LaunchedEffect(state, lyrics, active, viewportSize, motion, lyricStyle) {
         if (timed.isEmpty() || viewportHeight <= 0) return@LaunchedEffect
         val target = active.coerceAtLeast(0)
         withFrameNanos { }
@@ -137,7 +144,6 @@ internal fun TvLyricLines(
         }.focusable()
     } else Modifier
     val palette = MaterialTheme.colorScheme
-    val quiet = lerp(palette.onBackground, palette.background, 0.36f)
     LazyColumn(
         modifier.then(scrollModifier),
         state = state,
@@ -153,15 +159,17 @@ internal fun TvLyricLines(
         itemsIndexed(lines) { index, line ->
             // One timestamp is one scroll target. A parallel translation must never
             // steal the highlight, or change the width of the original when it becomes active.
-            val text = remember(line, translationSize, translationHeight) {
+            val width = viewportSize.width
+            val text = remember(line, width, measurer, lyricStyle, translationSize, translationHeight) {
                 buildAnnotatedString {
-                    append(tvLyricText(line.first()))
+                    append(measurer.tvWrapLyric(line.first(), lyricStyle, width))
                     for (i in 1 until line.size) {
                         // A new ParagraphStyle starts a paragraph. An extra newline would
                         // insert a blank row between the two languages.
                         withStyle(ParagraphStyle(lineHeight = translationHeight)) {
                             withStyle(SpanStyle(fontSize = translationSize)) {
-                                append(tvLyricText(line[i]))
+                                val translated = lyricStyle.copy(fontSize = translationSize, lineHeight = translationHeight)
+                                append(measurer.tvWrapLyric(line[i], translated, width))
                             }
                         }
                     }
@@ -196,13 +204,39 @@ internal fun TvLyricLines(
                     }
                 },
                 style = lyricStyle,
+                fontWeight = if (index == active) FontWeight.ExtraBold else FontWeight.Medium,
                 color = when {
                     index == active && palette.onBackground == TvFocusFill -> TvActiveLyric
-                    full -> lerp(palette.onBackground, quiet, tvLyricContext(index, active))
+                    full -> lerp(palette.onBackground, palette.background, tvLyricContext(index, active))
                     else -> palette.onBackground.copy(alpha = tvSplitLineAlpha(index, active))
                 },
                 onTextLayout = { layout = it },
             )
         }
     }
+}
+
+// Freeze breaks for each visible paragraph, not the whole song. A fallback
+// typeface can be wider at Medium, so also check the already broken rows.
+// Width and type changes invalidate this work. Playback time never does.
+internal fun TextMeasurer.tvWrapLyric(line: String, style: TextStyle, width: Int): AnnotatedString {
+    var text = tvLyricText(line)
+    if (width <= 0) return text
+    for (weight in listOf(FontWeight.ExtraBold, FontWeight.Medium)) {
+        val layout = measure(text, style.copy(fontWeight = weight), constraints = Constraints(maxWidth = width))
+        if (layout.lineCount == 1) continue
+        val rows = (1 until layout.lineCount).map(layout::getLineStart)
+            .filter { it > 0 && text[it - 1] != '\n' }
+        if (rows.isEmpty()) continue
+        text = buildAnnotatedString {
+            var start = 0
+            for (end in rows) {
+                append(text, start, end)
+                append('\n')
+                start = end
+            }
+            append(text, start, text.length)
+        }
+    }
+    return text
 }

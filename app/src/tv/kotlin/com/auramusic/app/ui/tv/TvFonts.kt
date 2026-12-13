@@ -38,7 +38,7 @@ internal val TvManrope by lazy {
 
 private val LyricCjkStyle by lazy {
     val resource = if (UseSerifLyrics) R.font.tv_lyric_serif_bold else R.font.tv_lyric_sans_bold
-    SpanStyle(fontFamily = FontFamily(Font(resource, weight = FontWeight.Bold)))
+    SpanStyle(fontFamily = FontFamily(Font(resource, weight = FontWeight.Bold)), fontWeight = FontWeight.Bold)
 }
 
 // Supplementary Han and Hangul use the Android fallback chain.

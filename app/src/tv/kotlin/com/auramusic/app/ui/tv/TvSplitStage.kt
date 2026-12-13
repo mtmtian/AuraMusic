@@ -51,7 +51,9 @@ internal fun TvSplitStage(
         val scroll = rememberScrollState()
         Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(56.dp)) {
             Column(
-                Modifier.width(width).align(Alignment.CenterVertically)
+                // Align the stack to the safe bottom edge, leaving the empty
+                // transport area exactly as tall as the two real button rows.
+                Modifier.width(width).align(Alignment.Bottom)
                     .verticalScroll(scroll, enabled = controls != null),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
@@ -63,7 +65,7 @@ internal fun TvSplitStage(
                         progressModifier.focusProperties { canFocus = seek != null },
                     )
                     Column(
-                        Modifier.fillMaxWidth().heightIn(min = 100.dp).tvChrome(opacity),
+                        Modifier.fillMaxWidth().heightIn(min = 42.dp + 4.dp + 31.dp).tvChrome(opacity),
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) { controls?.invoke(this, width) }
                 }

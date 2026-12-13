@@ -7,17 +7,9 @@ package com.auramusic.app.ui.tv
 
 import kotlin.math.abs
 
-internal fun tvLyricContext(index: Int, active: Int): Float {
-    val distance = if (active < 0) 1 else abs(index - active)
-    return when (distance) {
-        0 -> 0f
-        1 -> 0.38f
-        2 -> 0.65f
-        else -> 1f
-    }
-}
+// Both modes shade only the glyphs. Translations inherit the same opacity.
+internal fun tvLyricContext(index: Int, active: Int): Float = 1f - tvSplitLineAlpha(index, active)
 
-// The split pane has no gradient over complete lines. Translated runs inherit their line color.
 internal fun tvSplitLineAlpha(index: Int, active: Int): Float = when {
     active < 0 -> 0.88f
     index == active -> 1f

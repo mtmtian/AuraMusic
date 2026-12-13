@@ -12,7 +12,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.LineBreak
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -38,16 +44,16 @@ class TvSplitStageInstrumentedTest {
     private val verse = listOf(
         "A window opens" to "推开窗",
         "The street is pale and still" to "长街还没有醒来",
-        "A bicycle rolls past" to "一辆单车驶过",
+        "A bicycle rolls past the empty station and the last lights of the night" to "一辆单车驶过空荡的车站，穿过夜里最后一片灯光",
         "A blackbird leaves the sill" to "乌鸫飞离窗台",
         "I count the boats below" to "我数着河上的船",
         "The paper lanterns fade" to "纸灯笼渐渐暗了",
         "The tide is turning now" to "潮水正在转向",
         "Meet me where the river bends" to "在河流拐弯的地方等我",
-        "Carry the morning home" to "把清晨带回家",
+        "Meet me where the river bends" to "在河流拐弯的地方等我",
         "Beyond the roofs of blue" to "越过蓝色的屋顶",
         "Above the market square" to "飞过集市的广场",
-        "A bell rings out for you" to "一声钟响为你而来",
+        "A bell rings out for you beneath the willow branches by the quay" to "一声钟响为你而来",
         "The last boat slips away" to "最后一条船离岸",
         "The hills come into view" to "远山渐渐清晰",
         "The air is full of light" to "空气里洒满阳光",
@@ -55,10 +61,59 @@ class TvSplitStageInstrumentedTest {
     )
 
     @Test
+    fun bothWeightsKeepEveryRowAndBaseline() {
+        val done = CountDownLatch(1)
+        val rows = mutableListOf<String>()
+        ActivityScenario.launch(TvMainActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                activity.setContent {
+                    val measurer = rememberTextMeasurer()
+                    LaunchedEffect(measurer) {
+                        for ((width, size, height) in listOf(Triple(1072, 28, 36), Triple(1344, 38, 48), Triple(720, 32, 40))) {
+                            val style = TextStyle(fontFamily = TvManrope, fontSize = size.sp,
+                                lineHeight = height.sp, lineBreak = LineBreak.Heading)
+                            val constraints = Constraints(maxWidth = width)
+                            for (line in listOf(verse[2].first, verse[7].first, verse[11].first,
+                                "山间的月亮 shines over the river 春天回来了", "W".repeat(48))) {
+                                val locked = measurer.tvWrapLyric(line, style, width)
+                                assertEquals(line, locked.text.replace("\n", ""))
+                                val layouts = listOf(FontWeight.Medium, FontWeight.ExtraBold).map { weight ->
+                                    measurer.measure(locked, style.copy(fontWeight = weight), constraints = constraints)
+                                }
+                                val (normal, current) = layouts
+                                assertEquals(normal.size.height, current.size.height)
+                                assertEquals(normal.lineCount, current.lineCount)
+                                assertEquals(locked.text.count { it == '\n' } + 1, normal.lineCount)
+                                for (i in 0 until current.lineCount) {
+                                    assertEquals(normal.getLineStart(i), current.getLineStart(i))
+                                    assertEquals(normal.getLineEnd(i), current.getLineEnd(i))
+                                    assertEquals(normal.getLineBaseline(i), current.getLineBaseline(i), .01f)
+                                    assertEquals(normal.getLineLeft(i), current.getLineLeft(i), .01f)
+                                    assertTrue(layouts.all { it.getLineRight(i) <= width + 1 && !it.isLineEllipsized(i) })
+                                    rows += "$width $size $i ${current.getLineStart(i)} ${current.getLineEnd(i)} " +
+                                        "${current.getLineLeft(i)} ${current.getLineBaseline(i)} " +
+                                        "${normal.getLineRight(i)} ${current.getLineRight(i)}"
+                                }
+                            }
+                        }
+                        done.countDown()
+                    }
+                }
+            }
+            assertTrue(done.await(10, TimeUnit.SECONDS))
+            if (InstrumentationRegistry.getArguments().getString("tvFrames") == "true") {
+                File(InstrumentationRegistry.getInstrumentation().targetContext.cacheDir, "motion-weights.txt")
+                    .writeText(rows.joinToString("\n"))
+            }
+        }
+    }
+
+    @Test
     fun openingChorusEndAndInterruptedControls() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val record = InstrumentationRegistry.getArguments().getString("tvFrames") == "true"
         val longTitle = mutableStateOf(false)
+        val renderedTitle = mutableStateOf<Boolean?>(null)
         val full = mutableStateOf(false)
         val show = mutableStateOf(true)
         val bilingual = mutableStateOf(false)
@@ -103,6 +158,7 @@ class TvSplitStageInstrumentedTest {
                             snapshotFlow { visibility.value }.collect { alpha.floatValue = it }
                         }
                         val title = if (longTitle.value) "Through the hills and over the river" else "Daybreak"
+                        SideEffect { renderedTitle.value = title != "Daybreak" }
                         val track = MediaMetadata("fixture", title, listOf(MediaMetadata.Artist(null, "Studio")), 48)
                         val lyrics = if (bilingual.value) dual else mono
                         Surface(Modifier.fillMaxSize(), color = TvFocusInk) {
@@ -136,7 +192,10 @@ class TvSplitStageInstrumentedTest {
                 val tag = if (long) "long" else "short"
                 val old = seekBounds.value
                 longTitle.value = long
-                if (long) await { seekBounds.value != old }
+                // The new bottom alignment keeps the transport fixed even when the title wraps.
+                await { renderedTitle.value == long }
+                instrumentation.waitForIdleSync()
+                assertEquals(old, seekBounds.value)
                 val seek = seekBounds.value
                 capture("$tag-shown")
                 show.value = false
@@ -176,6 +235,17 @@ class TvSplitStageInstrumentedTest {
             bilingual.value = true
             await { atChorus() && list.layoutInfo.visibleItemsInfo.first { it.index == 7 }.size > originalHeight }
             capture("bilingual")
+            val seventh = list.layoutInfo.visibleItemsInfo.first { it.index == 7 }.size
+            position.longValue = 24_000
+            await {
+                val frame = list.layoutInfo
+                val current = frame.visibleItemsInfo.firstOrNull { it.index == 8 }
+                current != null && abs(current.offset * 2 + current.size -
+                    frame.viewportStartOffset - frame.viewportEndOffset) <= 4
+            }
+            assertEquals(seventh, list.layoutInfo.visibleItemsInfo.first { it.index == 7 }.size)
+            assertEquals(seventh, list.layoutInfo.visibleItemsInfo.first { it.index == 8 }.size)
+            capture("repeat")
             position.longValue = 45_000
             await { !list.canScrollForward && list.layoutInfo.visibleItemsInfo.last().index == 15 }
             capture("last")

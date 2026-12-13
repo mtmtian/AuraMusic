@@ -5,10 +5,6 @@
 
 package com.auramusic.app.ui.tv
 
-import android.database.ContentObserver
-import android.os.Handler
-import android.os.Looper
-import android.provider.Settings
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.LinearOutSlowInEasing
@@ -22,7 +18,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.*
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
@@ -52,22 +48,15 @@ internal fun tvControlOpacity(visible: Boolean): State<Float> {
     )
 }
 
+// WindowRecomposer already observes the platform duration scale. Reading its
+// snapshot here also follows changes while the activity stays open.
 @Composable
 internal fun rememberTvMotionEnabled(): Boolean {
-    val resolver = LocalContext.current.contentResolver
-    val key = Settings.Global.ANIMATOR_DURATION_SCALE
-    fun enabled() = Settings.Global.getFloat(resolver, key, 1f) >= 1f
-    var enabled by remember(resolver) { mutableStateOf(enabled()) }
-    DisposableEffect(resolver) {
-        val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
-            override fun onChange(selfChange: Boolean) { enabled = enabled() }
-        }
-        resolver.registerContentObserver(Settings.Global.getUriFor(key), false, observer)
-        enabled = enabled()
-        onDispose { resolver.unregisterContentObserver(observer) }
-    }
-    return enabled
+    val scale = rememberCoroutineScope().coroutineContext[MotionDurationScale]
+    return tvMotionEnabled(scale?.scaleFactor)
 }
+
+internal fun tvMotionEnabled(scale: Float?): Boolean = scale != null && scale >= 1f
 
 // The clickable remains the only owner of activation. Dropping focus disposes the layer
 // and its press state even if the key-up is delivered to a different destination.

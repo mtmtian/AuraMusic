@@ -57,6 +57,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.LocalRippleConfiguration
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material.icons.Icons
@@ -2055,6 +2056,7 @@ private fun TvSettingsSectionLabel(text: String) {
     )
 }
 
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun TvSettingsScreen(
     onBackClick: () -> Unit,
@@ -2098,7 +2100,7 @@ fun TvSettingsScreen(
     }
     val keys = tvFocusKeys("settings", entries.map { it.id })
     val state = rememberLazyListState()
-    var focusedId by rememberSaveable { mutableStateOf("account") }
+    val focusedId = rememberSaveable { mutableStateOf("account") }
     restoreTvFocusGroup("settings", keys, state)
     Row(
         Modifier.fillMaxSize().padding(
@@ -2109,29 +2111,39 @@ fun TvSettingsScreen(
     ) {
         Column(Modifier.weight(0.28f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(stringResource(R.string.settings), style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
-            Text(
-                entries.firstOrNull { it.id == focusedId }?.description.orEmpty(),
-                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            TvSettingDescription(entries, focusedId)
         }
-        LazyColumn(Modifier.weight(0.72f), state = state, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            itemsIndexed(entries, key = { index, _ -> keys[index].lazyKey }) { index, entry ->
-                TvSettingAction(
-                    entry.title, "",
-                    Modifier.tvFocusItem(keys[index], index)
-                        .then(if (index == 0 && focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
-                        .onFocusChanged { if (it.isFocused) focusedId = entry.id }
-                        .onPreviewKeyEvent { event ->
-                            if (index == 0 && event.type == KeyEventType.KeyDown && event.key == Key.DirectionUp) {
-                                if (event.nativeKeyEvent.repeatCount == 0) onNavigateUp?.invoke()
-                                true
-                            } else false
-                        },
-                    entry.icon, entry.open,
-                )
+        // The row already draws focus and centre-key feedback. Avoid a second
+        // animated Material state layer on every repeat of the direction key.
+        CompositionLocalProvider(LocalRippleConfiguration provides null) {
+            LazyColumn(Modifier.weight(0.72f), state = state, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                itemsIndexed(entries, key = { index, _ -> keys[index].lazyKey }) { index, entry ->
+                    TvSettingAction(
+                        entry.title, "",
+                        Modifier.tvFocusItem(keys[index], index)
+                            .then(if (index == 0 && focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
+                            .onFocusChanged { if (it.isFocused) focusedId.value = entry.id }
+                            .onPreviewKeyEvent { event ->
+                                if (index == 0 && event.type == KeyEventType.KeyDown && event.key == Key.DirectionUp) {
+                                    if (event.nativeKeyEvent.repeatCount == 0) onNavigateUp?.invoke()
+                                    true
+                                } else false
+                            },
+                        entry.icon, entry.open,
+                    )
+                }
             }
         }
     }
+}
+
+// Observe selection here so focus movement doesn't rebuild the entries, keys and lazy list.
+@Composable
+private fun TvSettingDescription(entries: List<TvSettingEntry>, focusedId: androidx.compose.runtime.State<String>) {
+    Text(
+        entries.firstOrNull { it.id == focusedId.value }?.description.orEmpty(),
+        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
 }
 
 private data class TvSettingEntry(

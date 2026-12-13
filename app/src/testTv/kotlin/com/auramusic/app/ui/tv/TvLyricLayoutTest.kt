@@ -12,6 +12,23 @@ import org.junit.Test
 
 class TvLyricLayoutTest {
     @Test
+    fun fullScreenKeepsTheSameBrightnessFloor() {
+        val alpha = listOf(1f, .88f, .78f, .68f, .68f)
+        alpha.forEachIndexed { index, expected ->
+            assertEquals(expected, 1f - tvLyricContext(index, 0), .0001f)
+        }
+    }
+
+    @Test
+    fun reducedOrUnknownDurationScaleKeepsFeedbackStatic() {
+        assertFalse(tvMotionEnabled(null))
+        assertFalse(tvMotionEnabled(0f))
+        assertFalse(tvMotionEnabled(.5f))
+        assertTrue(tvMotionEnabled(1f))
+        assertTrue(tvMotionEnabled(2f))
+    }
+
+    @Test
     fun activeAndContextRemainDistinctOnEitherSide() {
         assertEquals(0f, tvLyricContext(index = 6, active = 6), 0f)
         val near = tvLyricContext(index = 5, active = 6)
