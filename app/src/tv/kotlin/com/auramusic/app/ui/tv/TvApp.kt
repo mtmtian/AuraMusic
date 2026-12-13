@@ -623,6 +623,7 @@ enum class TvSection(val label: Int) {
                  if (currentDestination != TvDestination.Player) {
                      TvTopBar(
                          section = sectionState.value,
+                         mv = if (guestVideoPlaying == true) null else LocalTvMvIndex.current[currentMediaMetadata?.id],
                          isPlaying = pauseAction,
                          title = currentMediaMetadata?.title ?: currentSong?.title ?: videoUiState.session?.title.orEmpty(),
                          artist = currentMediaMetadata?.artists?.joinToString(", ") { it.name }
@@ -680,6 +681,7 @@ enum class TvSection(val label: Int) {
 @Composable
 private fun TvTopBar(
     section: TvSection,
+    mv: TvMv?,
     isPlaying: Boolean,
     title: String,
     artist: String,
@@ -759,8 +761,8 @@ private fun TvTopBar(
                     ) {
                         TvCover(thumbnail, Modifier.size(32.dp), description = if (compact) title else null)
                         if (!compact) Column {
-                            Text(
-                                title,
+                            TvSongTitle(
+                                title, mv,
                                 color = when {
                                     isPlaying && miniFocused -> if (tvFocusSurface == TvFocusInk) TvPlayingText else TvPlayingOnFocus
                                     isPlaying -> MaterialTheme.colorScheme.primary
@@ -768,8 +770,6 @@ private fun TvTopBar(
                                     else -> MaterialTheme.colorScheme.onSurface
                                 },
                                 style = MaterialTheme.typography.titleSmall,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
                             )
                             Text(
                                 artist,

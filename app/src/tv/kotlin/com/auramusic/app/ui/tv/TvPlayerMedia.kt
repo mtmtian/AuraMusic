@@ -49,7 +49,11 @@ import kotlinx.coroutines.withContext
 
 internal data class TvVideoBinding(val request: TvContentRequest, val id: String, val guest: Boolean)
 
-internal class TvPlayerMedia(private val connection: PlayerConnection?, private val player: ExoPlayer?, private val mv: TvMvIndex) {
+internal class TvPlayerMedia(
+    private val connection: PlayerConnection?,
+    private val player: ExoPlayer?,
+    private val mv: TvMvIndex,
+) {
     fun belongsTo(connection: PlayerConnection?, player: ExoPlayer?) =
         connection === this.connection && player === this.player && isCurrent(presentation.videoRequest)
 
@@ -227,7 +231,10 @@ internal fun rememberTvPlayerMedia(
         if (!videoEnabled || !presentation.videoEnabled || presentation.video != TvVideoAvailability.Unknown) return@LaunchedEffect
         if (media.findExistingVideo(videoRequest)) return@LaunchedEffect
         val video = try {
-            resolveTvVideo(track, quality, codec)
+            // A typed online result is stronger evidence than a local isVideo bit.
+            // Use its own stream. Never substitute another upload on failure.
+            if (mv[track.id] == TvMv.Official) resolveTvVideo(track, quality, codec, track.id)
+            else resolveTvVideo(track, quality, codec)
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {

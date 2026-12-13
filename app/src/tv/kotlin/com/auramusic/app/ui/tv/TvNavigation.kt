@@ -41,7 +41,10 @@ import com.auramusic.innertube.models.EpisodeItem
          val id: String,
          val card: com.auramusic.innertube.models.AlbumItem? = null,
          val fromLibrary: Boolean = false,
-     ) : TvDestination()
+     ) : TvDestination() {
+         // Saved navigation keys must not include transient artwork URLs or feedback tokens.
+         override fun toString() = "Album($id, $fromLibrary)"
+     }
      data class Artist(val id: String) : TvDestination()
      data class ArtistSearch(val name: String) : TvDestination()
      data class Playlist(val id: String) : TvDestination()
@@ -77,10 +80,8 @@ class TvNavigator(private val stack: MutableState<List<TvDestination>>) {
         selectionVersion++
         retryPendingEpisode = null
         pendingEpisode = episode
-        if (destination == TvDestination.Player) {
-            artistReturn = null
-            // Selecting a different song from an artist must not restore the old player on Back.
-        }
+        // A new selection must not restore the previous song's focus or presentation.
+        if (destination == TvDestination.Player) artistReturn = null
         if (current != destination) stack.value = stack.value + destination
     }
 
