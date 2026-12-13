@@ -37,7 +37,11 @@ import com.auramusic.innertube.models.EpisodeItem
      data object Login : TvDestination()
      data object Player : TvDestination()
      data object LastFMSettings : TvDestination()
-     data class Album(val id: String) : TvDestination()
+     data class Album(
+         val id: String,
+         val card: com.auramusic.innertube.models.AlbumItem? = null,
+         val fromLibrary: Boolean = false,
+     ) : TvDestination()
      data class Artist(val id: String) : TvDestination()
      data class Playlist(val id: String) : TvDestination()
  }

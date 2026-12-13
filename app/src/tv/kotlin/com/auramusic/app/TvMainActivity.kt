@@ -188,7 +188,7 @@ class TvMainActivity : ComponentActivity() {
               // Theme preferences
               val darkMode by rememberEnumPreference(DarkModeKey, com.auramusic.app.ui.screens.settings.DarkMode.AUTO)
               val useDarkTheme = when (darkMode) {
-                  com.auramusic.app.ui.screens.settings.DarkMode.AUTO -> true
+                  com.auramusic.app.ui.screens.settings.DarkMode.AUTO -> isSystemInDarkTheme()
                   com.auramusic.app.ui.screens.settings.DarkMode.ON -> true
                   com.auramusic.app.ui.screens.settings.DarkMode.OFF -> false
               }

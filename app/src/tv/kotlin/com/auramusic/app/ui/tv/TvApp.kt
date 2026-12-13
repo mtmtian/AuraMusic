@@ -526,6 +526,8 @@ enum class TvSection(val label: Int) {
                                      when (currentDestination) {
                                          is TvDestination.Album -> TvAlbumDetailScreen(
                                              albumId = currentDestination.id,
+                                             card = currentDestination.card,
+                                             fromLibrary = currentDestination.fromLibrary,
                                              playerConnection = playerConnection,
                                              onBackClick = { navigator.popBack() },
                                              focusRequester = overlayFocusRequester,
@@ -1293,7 +1295,10 @@ fun TvLibraryScreen(
                                         if (!TvPlayback.openCurrent(playerConnection, navigator, item.id)) playLiked(false, ordinal)
                                     }
                                 } else if (item is YTItem) {
-                                    YouTubeMediaCard(item, { handleYTSearchItemClick(tvContext, item, playerConnection, navigator) },
+                                    YouTubeMediaCard(item, {
+                                        if (item is AlbumItem) navigator.navigate(TvDestination.Album(item.browseId, item, fromLibrary = true))
+                                        else handleYTSearchItemClick(tvContext, item, playerConnection, navigator)
+                                    },
                                         modifier = modifier)
                                 } else if (item is Song) {
                                     TvTrackRow(
@@ -1810,7 +1815,7 @@ fun handleYTSearchItemClick(
 ) {
     when (item) {
         is SongItem -> TvPlayback.playVideoOrSong(playerConnection, navigator, item)
-        is AlbumItem -> navigator.navigate(TvDestination.Album(item.browseId))
+        is AlbumItem -> navigator.navigate(TvDestination.Album(item.browseId, item))
         is ArtistItem -> {
             item.id?.let { artistId ->
                 navigator.navigate(TvDestination.Artist(artistId))

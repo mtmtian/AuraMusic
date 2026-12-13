@@ -96,6 +96,11 @@ import com.auramusic.app.db.entities.Song
 import com.auramusic.app.db.entities.PlaylistSong
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.launch
 import com.auramusic.app.extensions.toMediaItem
 import com.auramusic.app.playback.PlayerConnection
@@ -148,39 +153,67 @@ sealed class DisplaySong {
 /* ------------------------------ Album ------------------------------ */
 
 @Composable
-fun TvAlbumDetailScreen(albumId: String, playerConnection: PlayerConnection?, onBackClick: () -> Unit, focusRequester: FocusRequester? = null, onNavigateUp: (() -> Unit)? = null) {
+fun TvAlbumDetailScreen(
+    albumId: String,
+    playerConnection: PlayerConnection?,
+    onBackClick: () -> Unit,
+    focusRequester: FocusRequester? = null,
+    onNavigateUp: (() -> Unit)? = null,
+    card: AlbumItem? = null,
+    fromLibrary: Boolean = false,
+) {
     BackHandler { onBackClick() }
     val database = LocalDatabase.current
 
-    val localAlbum by remember(database, albumId) { database.album(albumId) }.collectAsState(null)
-
-    val localSongs by remember(albumId) { database.albumSongs(albumId) }.collectAsState(emptyList<Song>())
-
-    // YouTube data
-    val ytSongs = remember(albumId) { mutableStateOf<List<SongItem>?>(null) }
-    val ytAlbum = remember(albumId) { mutableStateOf<com.auramusic.innertube.models.AlbumItem?>(null) }
-    var albumFailed by remember(albumId) { mutableStateOf(false) }
+    val catalog = LocalTvCatalog.current
+    val session = catalog?.session
+    // Wait for both Room results before deciding whether this is a local-only release.
+    val snapshot by remember(database, albumId) {
+        combine(database.album(albumId), database.albumSongs(albumId)) { album, songs -> album to songs }
+    }.collectAsState(null)
+    val localAlbum = snapshot?.first
+    val localSongs = snapshot?.second.orEmpty()
+    val entity = localAlbum?.album
+    val fetch = snapshot != null && needsTvAlbum(entity?.isLocal == true, entity?.songCount ?: 0,
+        localSongs.size, card != null)
+    var page by remember(albumId, session, card) { mutableStateOf<com.auramusic.innertube.pages.AlbumPage?>(null) }
+    var albumFailed by remember(albumId, session, card) { mutableStateOf(false) }
     var albumReload by remember(albumId) { mutableStateOf(0) }
 
-    LaunchedEffect(albumId, albumReload) {
-        if (localSongs.isEmpty() && ytSongs.value == null && localAlbum?.album?.isLocal != true) {
-            // Try to fetch from YouTube
-            YouTube.album(albumId).onSuccess { albumPage ->
-                ytAlbum.value = albumPage.album
-                ytSongs.value = albumPage.songs
-            }.onFailure { albumFailed = true }
+    LaunchedEffect(albumId, session, card, fromLibrary, fetch, albumReload) {
+        if (session == null || !fetch) return@LaunchedEffect
+        val selected = card ?: AlbumItem(
+            browseId = albumId, playlistId = entity?.playlistId.orEmpty(),
+            title = entity?.title ?: "Album", artists = null, thumbnail = entity?.thumbnailUrl.orEmpty(),
+        )
+        try {
+            val result = withTimeoutOrNull(25_000) {
+                while (!session.ready()) delay(50)
+                val signed = fromLibrary && session.authenticated(TvFeed.Albums)
+                withContext(Dispatchers.IO) {
+                    loadTvAlbum(selected) { id, token ->
+                        check(session.ready())
+                        YouTube.tvBrowse(id, token, signed).also { check(session.ready()) }
+                    }
+                }
+            }
+            page = result
+            albumFailed = result == null
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (_: Exception) {
+            albumFailed = true
         }
     }
 
-    val displaySongs = visibleTvTracks(if (localSongs.isNotEmpty()) {
-        localSongs.map { DisplaySong.LocalSong(it) }
-    } else {
-        ytSongs.value?.map { DisplaySong.YouTubeSong(it) } ?: emptyList()
-    })
-
-    val displayTitle = localAlbum?.album?.title ?: ytAlbum.value?.title ?: "Album"
-    val displaySubtitle = localAlbum?.artists?.joinToString(", ") { it.name } ?: ytAlbum.value?.artists?.joinToString(", ") { it.name }.orEmpty()
-    val displayThumbnail = localAlbum?.album?.thumbnailUrl ?: ytAlbum.value?.thumbnail
+    val remote = page.takeIf { fetch }
+    val displaySongs = visibleTvTracks(remote?.songs?.map { DisplaySong.YouTubeSong(it) }
+        ?: localSongs.map { DisplaySong.LocalSong(it) })
+    val info = remote?.album ?: card
+    val displayTitle = info?.title ?: entity?.title ?: "Album"
+    val displaySubtitle = info?.artists?.joinToString(", ") { it.name }?.ifBlank { null }
+        ?: localAlbum?.artists?.joinToString(", ") { it.name }.orEmpty()
+    val displayThumbnail = info?.thumbnail?.ifBlank { null } ?: entity?.thumbnailUrl
     val songCount = displaySongs.size
 
     // Like button (YouTube albums only; syncs to library + YouTube Music account)
@@ -191,7 +224,7 @@ fun TvAlbumDetailScreen(albumId: String, playerConnection: PlayerConnection?, on
         scope.launch(Dispatchers.IO) {
             val existing = database.album(albumId).first()
             if (existing == null) {
-                val playlistId = ytAlbum.value?.playlistId ?: ""
+                val playlistId = remote?.album?.playlistId.orEmpty()
                 val entity = AlbumEntity(
                     id = albumId,
                     playlistId = playlistId.ifEmpty { null },
@@ -214,7 +247,7 @@ fun TvAlbumDetailScreen(albumId: String, playerConnection: PlayerConnection?, on
     TvDetailLayout(
         title = displayTitle,
         subtitle = displaySubtitle,
-        meta = if (displaySongs.isNotEmpty() || ytSongs.value != null || localAlbum?.album?.isLocal == true) "$songCount songs" else "",
+        meta = if (displaySongs.isNotEmpty() || remote != null || entity?.isLocal == true) "$songCount songs" else "",
         thumbnailUrl = displayThumbnail,
         displaySongs = displaySongs,
         playerConnection = playerConnection,
@@ -222,15 +255,15 @@ fun TvAlbumDetailScreen(albumId: String, playerConnection: PlayerConnection?, on
         onBackClick = onBackClick,
         focusRequester = focusRequester,
         onNavigateUp = onNavigateUp,
-        showLikeButton = showAlbumLike && (localAlbum != null || ytAlbum.value != null),
+        showLikeButton = showAlbumLike && (localAlbum != null || remote != null),
         accountSaved = LocalTvCatalog.current?.saved(TvFeed.Albums, albumId) == true,
         isLiked = isAlbumLiked,
         onLikeClick = onAlbumLikeClick,
         // Who made it, so the canvas is looked up by the same pair the phone asks in.
         // The title is already this layout's own.
         backdropArtist = displaySubtitle,
-        loading = displaySongs.isEmpty() && localAlbum?.album?.isLocal != true && ytSongs.value == null && !albumFailed,
-        errorMessage = if (albumFailed && displaySongs.isEmpty()) stringResource(R.string.error_loading) else null,
+        loading = displaySongs.isEmpty() && (snapshot == null || fetch && remote == null && !albumFailed),
+        errorMessage = if (fetch && albumFailed) stringResource(R.string.error_loading) else null,
         onRetry = { albumFailed = false; albumReload++ },
     )
 }

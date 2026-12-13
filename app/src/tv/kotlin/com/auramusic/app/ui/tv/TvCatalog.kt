@@ -14,6 +14,7 @@ import com.auramusic.innertube.models.response.BrowseResponse
 import com.auramusic.innertube.pages.HomePage
 import com.auramusic.innertube.pages.LibraryPage
 import com.auramusic.innertube.pages.PlaylistPage
+import com.auramusic.innertube.pages.PageHelper
 import com.auramusic.innertube.pages.RelatedPage
 import com.auramusic.innertube.utils.parseCookieString
 import kotlinx.serialization.json.Json
@@ -325,7 +326,7 @@ private fun MusicResponsiveListItemRenderer.tvAlbum(): AlbumItem? {
     val browseId = navigationEndpoint?.browseEndpoint?.browseId ?: return null
     if (!isAlbum && !browseId.startsWith("MPREb_")) return null
     return AlbumItem(
-        browseId = browseId, playlistId = "",
+        browseId = browseId, playlistId = PageHelper.watchEndpoint(this)?.playlistId.orEmpty(),
         title = flexColumns.firstOrNull()?.musicResponsiveListItemFlexColumnRenderer?.text?.runs?.firstOrNull()?.text
             ?: return null,
         artists = null, thumbnail = thumbnail?.musicThumbnailRenderer?.getThumbnailUrl().orEmpty(),
@@ -338,7 +339,7 @@ private fun MusicTwoRowItemRenderer.tvAlbum(): AlbumItem? {
     if (!isAlbum && !browseId.startsWith("MPREb_")) return null
     // TV opens album detail by browseId, even if no overlay playlist was provided.
     return AlbumItem(
-        browseId = browseId, playlistId = "",
+        browseId = browseId, playlistId = PageHelper.watchEndpoint(this)?.playlistId.orEmpty(),
         title = title.runs?.firstOrNull()?.text ?: return null, artists = null,
         thumbnail = thumbnailRenderer.musicThumbnailRenderer?.getThumbnailUrl().orEmpty(),
         explicit = subtitleBadges?.any { it.musicInlineBadgeRenderer?.icon?.iconType == "MUSIC_EXPLICIT_BADGE" } == true,
