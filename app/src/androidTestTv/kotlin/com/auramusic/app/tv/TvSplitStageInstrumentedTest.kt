@@ -70,7 +70,7 @@ class TvSplitStageInstrumentedTest {
                 activity.setContent {
                     val measurer = rememberTextMeasurer()
                     LaunchedEffect(measurer) {
-                        for ((width, size, height) in listOf(Triple(936, 28, 36), Triple(1072, 28, 36), Triple(1344, 38, 48), Triple(720, 32, 40))) {
+                        for ((width, size, height) in listOf(Triple(912, 30, 38), Triple(936, 28, 36), Triple(1072, 28, 36), Triple(1344, 38, 48), Triple(720, 32, 40))) {
                             val style = TextStyle(fontFamily = TvManrope, fontSize = size.sp,
                                 lineHeight = height.sp, lineBreak = LineBreak.Heading)
                             val constraints = Constraints(maxWidth = width)
@@ -128,6 +128,7 @@ class TvSplitStageInstrumentedTest {
             "$stamp$line" to "$stamp$translation"
         }
         val mono = fixture.joinToString("\n") { it.first }
+        val sample = mutableStateOf<String?>(null)
         val dual = fixture.joinToString("\n") { it.first + "\n" + it.second }
         fun capture(name: String) {
             instrumentation.waitForIdleSync()
@@ -161,7 +162,7 @@ class TvSplitStageInstrumentedTest {
                         val title = if (longTitle.value) "Through the hills and over the river" else "Daybreak"
                         SideEffect { renderedTitle.value = title != "Daybreak" }
                         val track = MediaMetadata("fixture", title, listOf(MediaMetadata.Artist(null, "Studio")), 48)
-                        val lyrics = if (bilingual.value) dual else mono
+                        val lyrics = sample.value ?: if (bilingual.value) dual else mono
                         Surface(Modifier.fillMaxSize(), color = TvFocusInk) {
                             if (full.value) {
                                 Box(contentAlignment = Alignment.TopCenter) {
@@ -227,6 +228,11 @@ class TvSplitStageInstrumentedTest {
             }
             await { atChorus() }
             capture("chorus")
+            show.value = false
+            await { alpha.floatValue == 0f }
+            capture("chorus-hidden")
+            show.value = true
+            await { alpha.floatValue == 1f }
             val originalHeight = list.layoutInfo.visibleItemsInfo.first { it.index == 7 }.size
             position.longValue = 45_000
             await { !list.canScrollForward && list.layoutInfo.visibleItemsInfo.last().index == 15 }
@@ -254,6 +260,22 @@ class TvSplitStageInstrumentedTest {
             position.longValue = 21_000
             await { atChorus() && list.layoutInfo.viewportSize.width > pane.width }
             capture("full")
+            if (record) {
+                full.value = false
+                longTitle.value = false
+                for ((tag, line) in listOf("latin" to "The morning opens very slow", "mixed" to "窗外晨光微亮 a soft sky of blue")) {
+                    sample.value = fixture.mapIndexed { i, pair ->
+                        pair.first.substringBefore("]") + "]" + if (i == 7) line else "The day begins"
+                    }.joinToString("\n")
+                    await { atChorus() && list.layoutInfo.viewportSize.width == pane.width.toInt() && renderedTitle.value == false }
+                    capture(tag)
+                    show.value = false
+                    await { alpha.floatValue == 0f }
+                    capture("$tag-hidden")
+                    show.value = true
+                    await { alpha.floatValue == 1f }
+                }
+            }
         }
     }
 }

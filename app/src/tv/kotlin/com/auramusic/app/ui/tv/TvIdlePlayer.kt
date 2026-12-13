@@ -83,7 +83,9 @@ internal fun TvIdlePlayer(connection: PlayerConnection, track: MediaMetadata) {
             delay(250)
         }
     }
-    if (loading) TvLoadingScreen() else TvQuietSplit(track, lyrics, position, connection.player.duration)
+    if (loading) Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+        TvLoadingScreen()
+    } else TvQuietSplit(track, lyrics, position, connection.player.duration)
 }
 
 @Composable

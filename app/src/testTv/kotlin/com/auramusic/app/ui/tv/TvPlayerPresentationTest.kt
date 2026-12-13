@@ -8,6 +8,7 @@ package com.auramusic.app.ui.tv
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -78,7 +79,9 @@ class TvPlayerPresentationTest {
 
         val noLyrics = track.videoResult(track.videoRequest, TvVideoAvailability.Available)
             .videoResult(track.videoRequest, TvVideoAvailability.Failed)
-        assertTrue(TvPlayerFullscreenState(noLyrics.track).visible(noLyrics))
+        assertFalse(TvPlayerFullscreenState(noLyrics.track).visible(noLyrics))
+        val absent = noLyrics.lyricsResult(noLyrics.lyricsRequest, TvLyricsAvailability.None)
+        assertTrue(TvPlayerFullscreenState(absent.track).visible(absent))
     }
 
     @Test
@@ -130,7 +133,7 @@ class TvPlayerPresentationTest {
         assertTrue(mode.visible(video, userBrowsing = true))
         val pending = video.newVideoRequest().let { it.videoResult(it.videoRequest, TvVideoAvailability.Available) }
         assertTrue(mode.visible(pending, changingQuality = true))
-        assertTrue(mode.visible(pending.videoResult(pending.videoRequest, TvVideoAvailability.Failed), changingQuality = true))
+        assertFalse(mode.visible(pending.videoResult(pending.videoRequest, TvVideoAvailability.Failed), changingQuality = true))
         assertFalse(mode.visible(video.choose(TvContent.Queue)))
         assertFalse(mode.visible(track.withVideo(), userBrowsing = true))
     }
@@ -242,6 +245,25 @@ class TvPlayerPresentationTest {
         assertFalse(disabled.canChooseVideo)
         assertSame(disabled, disabled.videoResult(track.videoRequest, TvVideoAvailability.Ready))
         assertEquals(TvContent.Video, disabled.videoPreference(true).withVideo().content)
+    }
+
+    @Test
+    fun artworkWaitsForTerminalAbsenceAndAllowsExplicitChoice() {
+        assertTrue(track.resolvingCover)
+        val mode = TvPlayerFullscreenState(track.track)
+        assertFalse(mode.visible(track))
+        assertTrue(mode.visible(track.choose(TvContent.Cover)))
+        val missing = track.lyricsResult(track.lyricsRequest, TvLyricsAvailability.None)
+        assertTrue(missing.resolvingCover)
+        assertFalse(missing.videoPreference(false).resolvingCover)
+        assertFalse(missing.videoResult(missing.videoRequest, TvVideoAvailability.Unavailable).resolvingCover)
+        val starting = missing.videoResult(missing.videoRequest, TvVideoAvailability.Available)
+        assertTrue(starting.resolvingCover)
+        assertFalse(starting.videoResult(starting.videoRequest, TvVideoAvailability.Failed).resolvingCover)
+        assertFalse(track.choose(TvContent.Cover).resolvingCover)
+        assertNull(track.choose(TvContent.Cover).retryLyrics().manual)
+        assertEquals(TvContent.Queue, track.choose(TvContent.Queue).retryLyrics().manual)
+        assertFalse(track.choose(TvContent.Queue).resolvingCover)
     }
 
     @Test

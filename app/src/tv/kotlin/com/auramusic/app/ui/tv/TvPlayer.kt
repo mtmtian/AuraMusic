@@ -703,7 +703,7 @@ fun TvPlayerScreen(
                     val loadingVideo = presentation.wantsVideo && presentation.video == TvVideoAvailability.Available
                     if (track != null && (loadingVideo || !presentation.hasLyrics)) {
                         Text(
-                            stringResource(if (loadingVideo || presentation.lyrics == TvLyricsAvailability.Unknown)
+                            stringResource(if (loadingVideo || presentation.resolvingCover || presentation.lyrics == TvLyricsAvailability.Unknown)
                                 R.string.tv_loading else R.string.lyrics_not_found),
                             style = MaterialTheme.typography.bodySmall,
                         )
@@ -713,7 +713,7 @@ fun TvPlayerScreen(
                     }
                     if (content == TvContent.Lyrics && lyrics != null) {
                         TvLyrics(lyrics, position, Modifier.fillMaxSize(), tabsFocus = contentFocus, activeColor = lyricPalette?.active)
-                    } else {
+                    } else if (!presentation.resolvingCover) {
                         TvPlayerQueue(
                             windows, index, videoQueue, guestId,
                             leftFocus = playFocus.takeIf { track != null }, upFocus = contentFocus,

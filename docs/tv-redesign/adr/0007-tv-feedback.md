@@ -1,5 +1,7 @@
 # ADR 0007　电视选曲、静置和账号内容
 
+无词回退、分栏排版及焦点以 [0009](0009-tv-playback-navigation.md) 为准。
+
 2026-12-13 · 已采纳。替代 [0003](0003-top-navigation-and-player-panels.md) 和 [0005](0005-player-content.md) 的首次原地播放与浏览队列选曲规则。
 
 ## 起因

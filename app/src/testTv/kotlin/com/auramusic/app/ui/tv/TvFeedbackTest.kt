@@ -137,6 +137,25 @@ class TvFeedbackTest {
         assertEquals("MPREb_fixture", (result.rows.single().items.single() as AlbumItem).browseId)
     }
 
+    @Test fun bothAlbumCardsRetainExactPlaybackList() {
+        val overlay = """{"musicItemThumbnailOverlayRenderer":{"content":{"musicPlayButtonRenderer":{
+            "playNavigationEndpoint":{"watchPlaylistEndpoint":{"playlistId":"OLAK5uy_test"}}}}}}"""
+        val card = response(""""contents":{"sectionListRenderer":{"contents":[{"gridRenderer":{"items":[
+            {"musicTwoRowItemRenderer":{"navigationEndpoint":{"browseEndpoint":{"browseId":"MPREb_test"}},
+            "thumbnailOverlay":$overlay,"title":{"runs":[{"text":"Record"}]},"thumbnailRenderer":{}}}
+        ]}}]}}""").libraryRows(TvFeed.Albums)
+        val row = response(""""continuationContents":{"musicShelfContinuation":{"contents":[
+            {"musicResponsiveListItemRenderer":{"navigationEndpoint":{"browseEndpoint":{"browseId":"MPREb_test"}},
+            "overlay":$overlay,"flexColumns":[{"musicResponsiveListItemFlexColumnRenderer":{
+            "text":{"runs":[{"text":"Record"}]}}}]}}
+        ]}}""").libraryRows(TvFeed.Albums)
+        for (page in listOf(row, card)) {
+            val album = page.rows.single().items.single() as AlbumItem
+            assertEquals("MPREb_test", album.browseId)
+            assertEquals("OLAK5uy_test", album.playlistId)
+        }
+    }
+
     @Test fun albumInResponsiveLibraryShelf() {
         val result = response(""""continuationContents":{"musicShelfContinuation":{"contents":[
           {"musicResponsiveListItemRenderer":{"navigationEndpoint":{"browseEndpoint":{"browseId":"MPREb_row"}},

@@ -67,13 +67,14 @@ internal fun TvSplitStage(
     pane: @Composable ColumnScope.() -> Unit,
 ) {
     BoxWithConstraints(Modifier.fillMaxSize().padding(vertical = 16.dp)) {
-        val inset = minOf(76.dp, maxWidth * (76f / 960f))
-        val gap = minOf(68.dp, maxWidth * (68f / 960f))
-        val width = minOf(272.dp, maxWidth * (272f / 960f), (maxHeight - 220.dp).coerceAtLeast(180.dp))
+        val start = minOf(96.dp, maxWidth * 0.10f)
+        val end = minOf(56.dp, maxWidth * (56f / 960f))
+        val gap = minOf(72.dp, maxWidth * (72f / 960f))
+        val width = minOf(280.dp, maxWidth * (280f / 960f), (maxHeight - 220.dp).coerceAtLeast(180.dp))
         val tabHeight = minOf(58.dp, maxHeight * 0.115f)
         val bottomInset = if (queue) 16.dp else minOf(84.dp, maxHeight * 0.166f)
         val scroll = rememberScrollState()
-        Row(Modifier.fillMaxSize().padding(horizontal = inset), horizontalArrangement = Arrangement.spacedBy(gap)) {
+        Row(Modifier.fillMaxSize().padding(start = start, end = end), horizontalArrangement = Arrangement.spacedBy(gap)) {
             Column(
                 // Align the stack to the safe bottom edge, leaving the empty
                 // transport area exactly as tall as the two real button rows.

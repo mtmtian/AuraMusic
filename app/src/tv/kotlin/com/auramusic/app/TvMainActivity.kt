@@ -17,7 +17,7 @@ import android.util.DisplayMetrics
 
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.compose.foundation.isSystemInDarkTheme
+import com.auramusic.app.ui.tv.tvDarkTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -187,11 +187,7 @@ class TvMainActivity : ComponentActivity() {
 
               // Theme preferences
               val darkMode by rememberEnumPreference(DarkModeKey, com.auramusic.app.ui.screens.settings.DarkMode.AUTO)
-              val useDarkTheme = when (darkMode) {
-                  com.auramusic.app.ui.screens.settings.DarkMode.AUTO -> isSystemInDarkTheme()
-                  com.auramusic.app.ui.screens.settings.DarkMode.ON -> true
-                  com.auramusic.app.ui.screens.settings.DarkMode.OFF -> false
-              }
+              val useDarkTheme = tvDarkTheme(darkMode)
 
               val pureBlack by rememberPreference(PureBlackKey, defaultValue = false)
               val dynamicTheme by rememberPreference(DynamicThemeKey, defaultValue = true)

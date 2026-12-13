@@ -333,6 +333,11 @@ internal fun TvTextField(
     val focusManager = LocalFocusManager.current
     val keyboardVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+    var opened by remember(editing) { mutableStateOf(false) }
+    LaunchedEffect(keyboardVisible, editing) {
+        if (editing && keyboardVisible) opened = true
+        if (opened && !keyboardVisible && editing) onEdit(false)
+    }
     LaunchedEffect(editing) {
         if (editing) {
             androidx.compose.runtime.withFrameNanos { }
@@ -354,6 +359,8 @@ internal fun TvTextField(
             if (keyboardVisible || event.type != KeyEventType.KeyDown) false
             else when (event.key) {
                 Key.DirectionDown -> focusManager.moveFocus(FocusDirection.Down)
+                Key.DirectionRight -> !editing && focusManager.moveFocus(FocusDirection.Right)
+                Key.DirectionUp -> !editing && focusManager.moveFocus(FocusDirection.Up)
                 Key.DirectionCenter, Key.Enter -> {
                     if (event.nativeKeyEvent.repeatCount == 0) {
                         if (editing) keyboard?.show() else onEdit(true)

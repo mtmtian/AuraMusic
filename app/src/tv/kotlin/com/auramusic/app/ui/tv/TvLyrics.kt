@@ -96,16 +96,16 @@ internal fun TvLyricLines(
     val focusManager = LocalFocusManager.current
     val base = MaterialTheme.typography.headlineMedium
     val lyricStyle = base.copy(
-        fontSize = base.fontSize * if (full) (38f / 22f) else (28f / 22f),
-        lineHeight = base.lineHeight * if (full) (48f / 26f) else (36f / 26f),
+        fontSize = base.fontSize * if (full) (38f / 22f) else (30f / 22f),
+        lineHeight = base.lineHeight * if (full) (48f / 26f) else (38f / 26f),
         fontFamily = TvManrope,
         fontWeight = TvLyricCurrent,
         textAlign = TextAlign.Left,
         lineBreak = LineBreak.Heading,
     )
-    val spacing = if (full) 10.dp else 14.dp
-    val translationSize = base.fontSize * if (full) 1f else (18f / 22f)
-    val translationHeight = base.lineHeight * if (full) (30f / 26f) else (23f / 26f)
+    val spacing = if (full) 10.dp else 16.dp
+    val translationSize = base.fontSize * if (full) 1f else (19f / 22f)
+    val translationHeight = base.lineHeight * if (full) (30f / 26f) else (24f / 26f)
     val scrollStep = with(LocalDensity.current) { (lyricStyle.lineHeight.toPx() + spacing.toPx()) * 3 }
     // Recheck the current line when the transport reappears over the lower part of the screen.
     val viewportSize by remember(state) { derivedStateOf { state.layoutInfo.viewportSize } }
@@ -153,7 +153,7 @@ internal fun TvLyricLines(
             when {
                 timed.isEmpty() -> 0.dp
                 full -> (viewportHeight / 2).toDp()
-                else -> minOf(10.dp, (viewportHeight / 8).toDp())
+                else -> minOf(18.dp, (viewportHeight / 10).toDp())
             }
         }),
         verticalArrangement = Arrangement.spacedBy(spacing),

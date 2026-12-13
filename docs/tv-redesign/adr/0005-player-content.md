@@ -1,5 +1,7 @@
 # ADR 0005　按当前曲目选择全屏 MV、歌词或队列
 
+无词回退、分栏排版及焦点以 [0009](0009-tv-playback-navigation.md) 为准。
+
 2026-12-13 · 已采纳，替代 [ADR 0003](0003-top-navigation-and-player-panels.md) 中的分栏视频与默认内容选择
 
 2026-12-13 · 首次原地播放及快捷队列选曲由 [ADR 0007](0007-tv-feedback.md) 替代。下文保留历史决定。

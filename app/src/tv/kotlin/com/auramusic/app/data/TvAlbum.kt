@@ -1,4 +1,4 @@
-package com.auramusic.app.ui.tv
+package com.auramusic.app.data
 
 import com.auramusic.innertube.models.*
 import com.auramusic.innertube.pages.AlbumPage

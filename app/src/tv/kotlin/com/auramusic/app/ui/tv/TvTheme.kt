@@ -7,6 +7,8 @@ package com.auramusic.app.ui.tv
 
 import android.os.Build
 import androidx.compose.foundation.background
+import androidx.compose.foundation.isSystemInDarkTheme
+import com.auramusic.app.ui.screens.settings.DarkMode
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
@@ -41,6 +43,13 @@ import com.auramusic.app.ui.theme.extractThemeColor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+
+@Composable
+internal fun tvDarkTheme(mode: DarkMode): Boolean = when (mode) {
+    DarkMode.AUTO -> isSystemInDarkTheme()
+    DarkMode.ON -> true
+    DarkMode.OFF -> false
+}
 
 internal object TvSpacing {
     val safeHorizontal = 40.dp

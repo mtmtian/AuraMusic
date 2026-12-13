@@ -38,7 +38,8 @@ internal data class TvPlayerFullscreenState(
         if (userBrowsing && presentation.manual == null) return false
         if (changingQuality && presentation.wantsVideo) return true
         return when (presentation.content) {
-            TvContent.Video, TvContent.Cover -> true
+            TvContent.Video -> true
+            TvContent.Cover -> !presentation.resolvingCover
             TvContent.Lyrics -> presentation.manual == TvContent.Lyrics || !presentation.videoEnabled ||
                 presentation.video == TvVideoAvailability.Unavailable || presentation.video == TvVideoAvailability.Failed
             else -> false
@@ -89,6 +90,7 @@ internal data class TvPlayerPresentation(
     )
 
     fun retryLyrics(): TvPlayerPresentation = copy(
+        manual = manual?.takeUnless { it == TvContent.Cover },
         lyrics = TvLyricsAvailability.Unknown,
         lyricsGeneration = lyricsGeneration + 1,
     )
