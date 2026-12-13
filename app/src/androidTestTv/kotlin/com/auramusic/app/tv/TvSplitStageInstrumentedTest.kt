@@ -279,14 +279,20 @@ class TvSplitStageInstrumentedTest {
                         pair.first.substringBefore("]") + "]" + if (i == 7) line else "The day begins"
                     }.joinToString("\n")
                     await { atChorus() && list.layoutInfo.viewportSize.width == pane.width.toInt() && renderedTitle.value == false }
-                    instrumentation.waitForIdleSync()
+                    // The previous cue can also satisfy atChorus() before the new text is laid out.
+                    // Record its arrival separately and compare only the same settled text.
+                    capture("$tag-entering")
                     await { atChorus() && !list.isScrollInProgress }
                     capture(tag)
+                    val top = list.layoutInfo.visibleItemsInfo.first { it.index == 7 }.offset
                     show.value = false
                     await { alpha.floatValue == 0f }
                     capture("$tag-hidden")
+                    assertEquals(top, list.layoutInfo.visibleItemsInfo.first { it.index == 7 }.offset)
                     show.value = true
                     await { alpha.floatValue == 1f }
+                    capture("$tag-return")
+                    assertEquals(top, list.layoutInfo.visibleItemsInfo.first { it.index == 7 }.offset)
                 }
             }
         }
