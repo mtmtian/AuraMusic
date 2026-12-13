@@ -103,7 +103,8 @@ internal fun TvLyricLines(
         textAlign = TextAlign.Left,
         lineBreak = LineBreak.Heading,
     )
-    val spacing = if (full) 10.dp else 16.dp
+    // Single-line Manrope on API 28/31 is taller than its nominal line box.
+    val spacing = if (full) 10.dp else 12.dp
     val translationSize = base.fontSize * if (full) 1f else (19f / 22f)
     val translationHeight = base.lineHeight * if (full) (30f / 26f) else (24f / 26f)
     val scrollStep = with(LocalDensity.current) { (lyricStyle.lineHeight.toPx() + spacing.toPx()) * 3 }

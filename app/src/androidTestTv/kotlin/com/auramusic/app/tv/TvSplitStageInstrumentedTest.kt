@@ -153,6 +153,10 @@ class TvSplitStageInstrumentedTest {
 
         ActivityScenario.launch(TvMainActivity::class.java).use { scenario ->
             scenario.onActivity { activity ->
+                if (record) {
+                    androidx.core.view.WindowCompat.getInsetsController(activity.window, activity.window.decorView)
+                        .hide(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+                }
                 activity.setContent {
                     TvProjectorTheme(true, false, DefaultThemeColor, 1f) {
                         val visibility = tvControlOpacity(show.value)
@@ -268,6 +272,8 @@ class TvSplitStageInstrumentedTest {
                         pair.first.substringBefore("]") + "]" + if (i == 7) line else "The day begins"
                     }.joinToString("\n")
                     await { atChorus() && list.layoutInfo.viewportSize.width == pane.width.toInt() && renderedTitle.value == false }
+                    instrumentation.waitForIdleSync()
+                    await { atChorus() && !list.isScrollInProgress }
                     capture(tag)
                     show.value = false
                     await { alpha.floatValue == 0f }
