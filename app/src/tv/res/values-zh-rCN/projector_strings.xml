@@ -20,4 +20,6 @@
     <string name="tv_timer_minutes">%1$d 分钟</string>
     <string name="tv_album_unavailable">暂时无法载入这张专辑的可播放曲目</string>
     <string name="tv_retry_lyrics">重试歌词</string>
+    <string name="tv_backspace">退格</string>
+    <string name="tv_cursor_hint">← → 移动光标　确认打开键盘　返回结束编辑</string>
 </resources>

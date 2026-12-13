@@ -20,4 +20,6 @@
     <string name="tv_timer_minutes">%1$d min</string>
     <string name="tv_album_unavailable">Could not load playable tracks for this album</string>
     <string name="tv_retry_lyrics">Retry lyrics</string>
+    <string name="tv_backspace">Backspace</string>
+    <string name="tv_cursor_hint">← → Move cursor   ·   OK Keyboard   ·   Back Finish</string>
 </resources>

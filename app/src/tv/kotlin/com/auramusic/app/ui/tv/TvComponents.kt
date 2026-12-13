@@ -66,6 +66,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.foundation.focusGroup
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -333,10 +338,23 @@ internal fun TvTextField(
     val focusManager = LocalFocusManager.current
     val keyboardVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
-    var opened by remember(editing) { mutableStateOf(false) }
-    LaunchedEffect(keyboardVisible, editing) {
-        if (editing && keyboardVisible) opened = true
-        if (opened && !keyboardVisible && editing) onEdit(false)
+    var input by rememberSaveable(stateSaver = TextFieldValue.Saver) {
+        mutableStateOf(TextFieldValue(value, TextRange(value.length)))
+    }
+    LaunchedEffect(value) {
+        if (value != input.text) input = TextFieldValue(value, TextRange(value.length))
+    }
+    fun update(next: TextFieldValue) {
+        val changed = input.text != next.text
+        input = next
+        if (changed) onValueChange(next.text)
+    }
+    val field = remember { FocusRequester() }
+    val erase = remember { FocusRequester() }
+    val remote = editing && !keyboardVisible && input.composition == null
+    TvBackPanel(remote) {
+        field.requestFocus()
+        onEdit(false)
     }
     LaunchedEffect(editing) {
         if (editing) {
@@ -344,33 +362,48 @@ internal fun TvTextField(
             keyboard?.show()
         }
     }
-    OutlinedTextField(
-        value = value,
-        onValueChange = onValueChange,
-        label = { Text(label) },
-        singleLine = true,
-        readOnly = !editing,
-        keyboardOptions = keyboardOptions,
-        keyboardActions = keyboardActions,
-        colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = MaterialTheme.colorScheme.onSurface),
-        modifier = modifier.onFocusChanged { if (!it.isFocused && editing) onEdit(false) }.onPreviewKeyEvent { event ->
-            // A single-line editor consumes Down as cursor movement. With the IME
-            // closed the remote needs that key to reach the controls below it.
-            if (keyboardVisible || event.type != KeyEventType.KeyDown) false
-            else when (event.key) {
-                Key.DirectionDown -> focusManager.moveFocus(FocusDirection.Down)
-                Key.DirectionRight -> !editing && focusManager.moveFocus(FocusDirection.Right)
-                Key.DirectionUp -> !editing && focusManager.moveFocus(FocusDirection.Up)
-                Key.DirectionCenter, Key.Enter -> {
-                    if (event.nativeKeyEvent.repeatCount == 0) {
-                        if (editing) keyboard?.show() else onEdit(true)
+    Column(modifier.onFocusChanged { if (!it.hasFocus && editing) onEdit(false) }.focusGroup()) {
+        OutlinedTextField(
+            value = input,
+            onValueChange = ::update,
+            label = { Text(label) },
+            singleLine = true,
+            readOnly = !editing,
+            keyboardOptions = keyboardOptions,
+            keyboardActions = keyboardActions,
+            colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = MaterialTheme.colorScheme.onSurface),
+            modifier = Modifier.fillMaxWidth().focusRequester(field).onPreviewKeyEvent { event ->
+                // A single-line editor consumes Down as cursor movement. With the IME
+                // closed the remote needs that key to reach the controls below it.
+                if (keyboardVisible || input.composition != null || event.type != KeyEventType.KeyDown) false
+                else when (event.key) {
+                    Key.DirectionDown -> if (remote) erase.requestFocus() else focusManager.moveFocus(FocusDirection.Down)
+                    Key.DirectionLeft, Key.DirectionRight -> if (remote) {
+                        update(input.tvMove(event.key == Key.DirectionRight))
+                        true
+                    } else event.key == Key.DirectionRight && focusManager.moveFocus(FocusDirection.Right)
+                    Key.DirectionUp -> focusManager.moveFocus(FocusDirection.Up)
+                    Key.DirectionCenter, Key.Enter -> {
+                        if (event.nativeKeyEvent.repeatCount == 0) {
+                            if (editing) keyboard?.show() else onEdit(true)
+                        }
+                        true
                     }
-                    true
+                    else -> false
                 }
-                else -> false
+            },
+        )
+        if (remote) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                TvSecondaryButton(stringResource(R.string.tv_backspace),
+                    Modifier.focusRequester(erase).focusProperties { up = field }) {
+                    update(input.tvBackspace())
+                    field.requestFocus()
+                }
+                Text(stringResource(R.string.tv_cursor_hint), style = MaterialTheme.typography.bodySmall)
             }
-        },
-    )
+        }
+    }
 }
 
 @Composable

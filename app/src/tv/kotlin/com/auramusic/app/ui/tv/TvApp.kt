@@ -1508,7 +1508,7 @@ fun TvSearchScreen(
             .onPreviewKeyEvent { event ->
                 if (event.type == KeyEventType.KeyDown && event.key == Key.DirectionUp) {
                     // Only navigate to top bar if focus is on the search bar (first item, index 0)
-                    if (focusedItemIndex == 0 && imeInsets.getBottom(density) == 0) {
+                    if (!editing && focusedItemIndex == 0 && imeInsets.getBottom(density) == 0) {
                         if (event.nativeKeyEvent.repeatCount == 0) onNavigateUp?.invoke()
                         true
                     } else {
@@ -1536,7 +1536,7 @@ fun TvSearchScreen(
                     },
                     label = stringResource(R.string.search),
                     editing = editing,
-                    onEdit = { editing = it },
+                    onEdit = { editing = it; if (it) submitted = false },
                     keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
                         imeAction = androidx.compose.ui.text.input.ImeAction.Search,
                         showKeyboardOnFocus = false,
@@ -1546,6 +1546,7 @@ fun TvSearchScreen(
                             if (!openPlaylistLink(query)) {
                                 saveQueryToHistory()
                                 keyboard?.hide()
+                                editing = false
                                 submitted = true
                             }
                         },
