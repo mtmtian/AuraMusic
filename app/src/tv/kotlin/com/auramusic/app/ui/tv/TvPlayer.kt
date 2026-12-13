@@ -125,7 +125,7 @@ internal fun TvPlayerControlButton(
              }
              .background(
                  color = if (isFocusedState.value) {
-                     TvFocusFill
+                     tvFocusSurface
                  } else {
                      Color.Transparent
                  },
@@ -136,14 +136,14 @@ internal fun TvPlayerControlButton(
              Icon(
                  icon,
                  contentDescription = contentDescription,
-                 tint = if (isFocusedState.value) TvFocusInk else tint,
+                 tint = if (isFocusedState.value) tvFocusContent else tint,
                  modifier = Modifier.size(size * 0.6f)
              )
          } else if (painter != null) {
              Icon(
                  painter = painter,
                  contentDescription = contentDescription,
-                 tint = if (isFocusedState.value) TvFocusInk else tint,
+                 tint = if (isFocusedState.value) tvFocusContent else tint,
                  modifier = Modifier.size(size * 0.6f)
              )
          }
@@ -214,20 +214,20 @@ private val QUALITY_OPTIONS = listOf(
     VideoQuality.QUALITY_360P,
 )
 @Composable
-private fun TvPlayerOptionRow(label: String, selected: Boolean, onClick: () -> Unit) {
+private fun TvPlayerOptionRow(label: String, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
     var focused by remember { mutableStateOf(false) }
     val bringIntoViewRequester = remember { BringIntoViewRequester() }
     val scope = rememberCoroutineScope()
     val shape = TvShape.control
     val accent = MaterialTheme.colorScheme.primary
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .tvResponse(focused, wide = true)
             .clip(shape)
             .background(
                 when {
-                    focused -> TvFocusFill
+                    focused -> tvFocusSurface
                     selected -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
                     else -> Color.Transparent
                 },
@@ -246,10 +246,10 @@ private fun TvPlayerOptionRow(label: String, selected: Boolean, onClick: () -> U
             Modifier.weight(1f),
             style = MaterialTheme.typography.titleMedium,
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-            color = if (focused) TvFocusInk else if (selected) accent else MaterialTheme.colorScheme.onSurface,
+            color = if (focused) tvFocusContent else if (selected) accent else MaterialTheme.colorScheme.onSurface,
         )
         if (selected) {
-            Icon(painterResource(R.drawable.check), null, Modifier.size(14.dp), if (focused) TvPlayingOnFocus else accent)
+            Icon(painterResource(R.drawable.check), null, Modifier.size(14.dp), if (focused) tvFocusContent else accent)
         }
     }
 }
@@ -336,6 +336,8 @@ fun TvPlayerScreen(
     var qualityTransition by remember(trackKey) { mutableStateOf(false) }
     val full = fullscreenState.visible(presentation, userBrowsing = splitPaneFocused, changingQuality = qualityTransition)
     val showVideo = full && videoEnabled && content == TvContent.Video
+    val lyricPalette = if (content == TvContent.Lyrics)
+        rememberTvLyricPalette(label?.thumbnailUrl, MaterialTheme.colorScheme.background) else null
 
     var position by remember(trackKey) { mutableStateOf(0L) }
     var duration by remember(trackKey) { mutableStateOf(0L) }
@@ -393,6 +395,11 @@ fun TvPlayerScreen(
         requestedFocus = overlayOrigin
     }
 
+    fun leaveFullscreen() {
+        if (content == TvContent.Cover) media.choose(TvContent.Queue)
+        fullscreenState = fullscreenState.exit()
+    }
+
     fun selectContent(choice: TvContent) {
         media.choose(choice)
         fullscreenState = fullscreenState.choose(choice)
@@ -444,7 +451,7 @@ fun TvPlayerScreen(
             overlay != null -> closeOverlay()
             controlsVisible -> controlsVisible = false
             else -> {
-                fullscreenState = fullscreenState.exit()
+                leaveFullscreen()
             }
         }
     }
@@ -531,6 +538,9 @@ fun TvPlayerScreen(
                         backdropTitle = label?.title.orEmpty(),
                         backdropArtist = label?.artists,
                         imageUrl = label?.thumbnailUrl,
+                        lyricWash = if (full && lyricPalette != null) remember(lyricPalette) {
+                            androidx.compose.ui.graphics.Brush.linearGradient(lyricPalette.stops)
+                        } else null,
                     )
                 } else {
                     TvCoverWash(label?.thumbnailUrl)
@@ -557,10 +567,10 @@ fun TvPlayerScreen(
                                 top = 54.dp,
                                 bottom = if (controlsVisible) transportHeight + 12.dp else 48.dp,
                             ),
-                            full = true,
+                            full = true, activeColor = lyricPalette?.active,
                         )
-                    } else {
-                        TvCover(label?.thumbnailUrl, Modifier.align(Alignment.Center).size(220.dp))
+                    } else if (label != null) {
+                        TvCenteredArt(label, Modifier.padding(bottom = 104.dp))
                     }
                 }
                 if (label != null) {
@@ -569,70 +579,72 @@ fun TvPlayerScreen(
                     val qualityMenuFocus = remember { FocusRequester() }
                     val captionsMenuFocus = remember { FocusRequester() }
                     val exitFullFocus = remember { FocusRequester() }
-                    Column(
-                        Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-                            .onSizeChanged { size -> transportHeight = with(density) { size.height.toDp() } }
-                            .tvChrome { controlOpacity }
-                            .tvPanelGlass(TvFocusInk)
-                            .padding(horizontal = 24.dp, vertical = 10.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        TvPlayerTitle(label.title, label.artists, Color.White)
-                        TvTransport(
-                            modifier = Modifier.align(Alignment.CenterHorizontally),
-                            playFocus = playFocus, size = 40.dp, enabled = overlay == null, isPlaying = isPlaying, retryable = retryable,
-                            skip = skip, seek = seek, togglePlay = togglePlay,
-                            onFocused = { focusedTransport = it },
+                    TvTransportSurface {
+                        Column(
+                            Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                                .onSizeChanged { size -> transportHeight = with(density) { size.height.toDp() } }
+                                .tvChrome { controlOpacity }
+                                .tvPanelGlass(TvFocusInk)
+                                .padding(horizontal = 24.dp, vertical = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
-                            TvPlayerControlButton(
-                                { openOverlay(TvPlayerOverlay.Content, contentMenuFocus) }, icon = Icons.Filled.MoreVert,
-                                contentDescription = stringResource(R.string.tv_player_content), focusRequester = contentMenuFocus,
-                                tint = Color.White, modifier = Modifier.onGloballyPositioned { menuAnchor = it.boundsInRoot() }
-                                    .focusProperties { canFocus = overlay == null },
-                                onFocused = { focusedTransport = contentMenuFocus },
-                            )
-                            TvPlayerControlButton(
-                                { openOverlay(TvPlayerOverlay.Queue, queueMenuFocus) }, painter = painterResource(R.drawable.queue_music),
-                                contentDescription = stringResource(R.string.queue), focusRequester = queueMenuFocus,
-                                tint = Color.White, modifier = Modifier.focusProperties { canFocus = overlay == null },
-                                onFocused = { focusedTransport = queueMenuFocus },
-                            )
-                            if (showVideo) {
+                            if (content != TvContent.Cover) TvPlayerTitle(label.title, label.artists, Color.White)
+                            TvTransport(
+                                modifier = Modifier.align(Alignment.CenterHorizontally),
+                                playFocus = playFocus, size = 40.dp, enabled = overlay == null, isPlaying = isPlaying, retryable = retryable,
+                                skip = skip, seek = seek, togglePlay = togglePlay,
+                                onFocused = { focusedTransport = it },
+                            ) {
                                 TvPlayerControlButton(
-                                    { openOverlay(TvPlayerOverlay.Quality, qualityMenuFocus) }, icon = Icons.Filled.HighQuality,
-                                    contentDescription = stringResource(R.string.video_quality), focusRequester = qualityMenuFocus,
+                                    { openOverlay(TvPlayerOverlay.Content, contentMenuFocus) }, icon = Icons.Filled.MoreVert,
+                                    contentDescription = stringResource(R.string.tv_player_content), focusRequester = contentMenuFocus,
+                                    tint = Color.White, modifier = Modifier.onGloballyPositioned { menuAnchor = it.boundsInRoot() }
+                                        .focusProperties { canFocus = overlay == null },
+                                    onFocused = { focusedTransport = contentMenuFocus },
+                                )
+                                TvPlayerControlButton(
+                                    { openOverlay(TvPlayerOverlay.Queue, queueMenuFocus) }, painter = painterResource(R.drawable.queue_music),
+                                    contentDescription = stringResource(R.string.queue), focusRequester = queueMenuFocus,
                                     tint = Color.White, modifier = Modifier.focusProperties { canFocus = overlay == null },
-                                    onFocused = { focusedTransport = qualityMenuFocus },
+                                    onFocused = { focusedTransport = queueMenuFocus },
                                 )
-                                TvPlayerControlButton(
-                                    { openOverlay(TvPlayerOverlay.Captions, captionsMenuFocus) }, painter = painterResource(R.drawable.ic_subtitles),
-                                    contentDescription = stringResource(R.string.closed_captions), focusRequester = captionsMenuFocus,
-                                    tint = if (captionsOn) MaterialTheme.colorScheme.primary else Color.White,
-                                    modifier = Modifier.focusProperties { canFocus = overlay == null },
-                                    onFocused = { focusedTransport = captionsMenuFocus },
-                                )
-                            } else {
-                                TvPlayerControlButton(
-                                    { fullscreenState = fullscreenState.exit() },
-                                    painter = painterResource(R.drawable.fullscreen_exit),
-                                    contentDescription = stringResource(R.string.tv_exit_fullscreen),
-                                    tint = Color.White, modifier = Modifier.focusProperties { canFocus = overlay == null },
-                                    focusRequester = exitFullFocus, onFocused = { focusedTransport = exitFullFocus },
-                                )
+                                if (showVideo) {
+                                    TvPlayerControlButton(
+                                        { openOverlay(TvPlayerOverlay.Quality, qualityMenuFocus) }, icon = Icons.Filled.HighQuality,
+                                        contentDescription = stringResource(R.string.video_quality), focusRequester = qualityMenuFocus,
+                                        tint = Color.White, modifier = Modifier.focusProperties { canFocus = overlay == null },
+                                        onFocused = { focusedTransport = qualityMenuFocus },
+                                    )
+                                    TvPlayerControlButton(
+                                        { openOverlay(TvPlayerOverlay.Captions, captionsMenuFocus) }, painter = painterResource(R.drawable.ic_subtitles),
+                                        contentDescription = stringResource(R.string.closed_captions), focusRequester = captionsMenuFocus,
+                                        tint = if (captionsOn) MaterialTheme.colorScheme.primary else Color.White,
+                                        modifier = Modifier.focusProperties { canFocus = overlay == null },
+                                        onFocused = { focusedTransport = captionsMenuFocus },
+                                    )
+                                } else {
+                                    TvPlayerControlButton(
+                                        ::leaveFullscreen,
+                                        painter = painterResource(R.drawable.fullscreen_exit),
+                                        contentDescription = stringResource(R.string.tv_exit_fullscreen),
+                                        tint = Color.White, modifier = Modifier.focusProperties { canFocus = overlay == null },
+                                        focusRequester = exitFullFocus, onFocused = { focusedTransport = exitFullFocus },
+                                    )
+                                }
                             }
+                            TvPlayerProgress(
+                                position, duration, seek,
+                                Modifier.focusRequester(seekFocus).focusProperties { canFocus = overlay == null; up = playFocus }
+                                    .onFocusChanged { if (it.isFocused) focusedTransport = seekFocus },
+                            )
                         }
-                        TvPlayerProgress(
-                            position, duration, seek,
-                            Modifier.focusRequester(seekFocus).focusProperties { canFocus = overlay == null; up = playFocus }
-                                .onFocusChanged { if (it.isFocused) focusedTransport = seekFocus },
-                        )
                     }
                 }
             } else key(trackKey) {
                 // A focused Queue tab belongs to this occurrence. Reusing its focus node on
                 // the next song would treat its incoming lyrics as a manual browsing session.
                 TvSplitStage(
-                    label, position, duration,
+                    label, position, duration, queue = content == TvContent.Queue,
                     opacity = { if (content == TvContent.Lyrics) controlOpacity else 1f },
                     seek = seek,
                     progressModifier = Modifier.focusRequester(seekFocus)
@@ -640,8 +652,8 @@ fun TvPlayerScreen(
                     controls = { leftWidth ->
                         if (track != null) {
                             TvTransport(
-                                modifier = Modifier.align(Alignment.CenterHorizontally).focusProperties { up = contentFocus },
-                                playFocus = playFocus, upFocus = contentFocus, size = (leftWidth / 6).coerceAtMost(36.dp),
+                                modifier = Modifier.align(Alignment.CenterHorizontally).focusProperties { up = seekFocus },
+                                playFocus = playFocus, upFocus = seekFocus, size = (leftWidth / 6).coerceAtMost(36.dp),
                                 enabled = true, isPlaying = isPlaying, retryable = retryable,
                                 skip = skip, seek = seek, togglePlay = togglePlay,
                             )
@@ -650,12 +662,12 @@ fun TvPlayerScreen(
                             val remoteLike = LocalTvCatalog.current?.saved(TvFeed.Likes, track.id) == true
                             val liked = remoteLike || (song?.id == track.id && song?.song?.liked == true)
                             TvPlayerOptions(
-                                Modifier.align(Alignment.CenterHorizontally).focusProperties { up = contentFocus },
+                                Modifier.align(Alignment.CenterHorizontally).focusProperties { up = playFocus },
                                 repeatMode = repeat,
                                 shuffled = isShuffled,
                                 liked = liked,
                                 timerActive = timer?.isActive == true,
-                                timerFocus = timerButtonFocus, upFocus = contentFocus,
+                                timerFocus = timerButtonFocus, upFocus = playFocus,
                                 onShuffle = {
                                     if (!guest) pc?.toggleShuffle()
                                     else if (videoShuffled) VideoPlaybackManager.unreshuffleQueue()
@@ -698,7 +710,7 @@ fun TvPlayerScreen(
                         }
                     }
                     if (content == TvContent.Lyrics && lyrics != null) {
-                        TvLyrics(lyrics, position, Modifier.fillMaxSize(), tabsFocus = contentFocus)
+                        TvLyrics(lyrics, position, Modifier.fillMaxSize(), tabsFocus = contentFocus, activeColor = lyricPalette?.active)
                     } else {
                         TvPlayerQueue(
                             windows, index, videoQueue, guestId,
@@ -719,6 +731,7 @@ fun TvPlayerScreen(
                     captionsOn = captionsOn,
                     onClose = ::closeOverlay,
                     onContent = ::selectContent,
+                    onRetryLyrics = if (media.lyricFailed) ({ media.retryLyrics(); closeOverlay() }) else null,
                     onQuality = ::applyQuality,
                     onCaptions = { setCaptionsOn(it); closeOverlay() },
                     modifier = if (overlay == TvPlayerOverlay.Content) Modifier.layout { measurable, constraints ->
@@ -894,7 +907,7 @@ private fun TvPlayerOptions(
     val button = Modifier.focusProperties { up = upFocus }
     val active = MaterialTheme.colorScheme.primary
     val idle = MaterialTheme.colorScheme.onSurfaceVariant
-    Row(modifier.focusGroup(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+    Row(modifier.focusGroup(), horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
         TvPlayerControlButton(
             onShuffle, icon = Icons.Filled.Shuffle,
             contentDescription = stringResource(if (shuffled) R.string.action_shuffle_on else R.string.action_shuffle_off),
@@ -935,8 +948,24 @@ private fun TvPlayerOptions(
     }
 }
 
+// Fullscreen controls sit on fixed dark glass even when the application follows daylight.
+@Composable
+private fun TvTransportSurface(content: @Composable () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val transport = remember(colors) {
+        colors.copy(background = TvFocusInk, onBackground = TvFocusFill, onSurface = TvFocusFill,
+            onSurfaceVariant = TvSecondaryText, primary = TvPlayingText)
+    }
+    MaterialTheme(colorScheme = transport) {
+        androidx.compose.runtime.CompositionLocalProvider(
+            androidx.compose.material3.LocalContentColor provides TvFocusFill, content = content,
+        )
+    }
+}
+
 private fun TvPlayerPresentation.contentChoices() = buildList {
     if (canChooseVideo) add(TvContent.Video to R.string.tv_video)
+    if (track.mediaId != null && (!hasLyrics || content == TvContent.Cover)) add(TvContent.Cover to R.string.widget_album_art)
     if (hasLyrics) add(TvContent.Lyrics to R.string.lyrics)
     add(TvContent.Queue to R.string.queue)
 }
@@ -959,6 +988,7 @@ private fun TvContentTabs(
                 stringResource(label), selected,
                 focus.focusProperties {
                     if (index == 0 && leftFocus != null) left = leftFocus
+                    if (content == TvContent.Lyrics && leftFocus != null && selected && presentation.lyrics == TvLyricsAvailability.Synced) down = leftFocus
                 },
             ) { onContent(content) }
         }
@@ -1027,6 +1057,7 @@ private fun TvFullscreenPanel(
     captionsOn: Boolean,
     onClose: () -> Unit,
     onContent: (TvContent) -> Unit,
+    onRetryLyrics: (() -> Unit)?,
     onQuality: (VideoQuality) -> Unit,
     onCaptions: (Boolean) -> Unit,
     modifier: Modifier,
@@ -1055,9 +1086,12 @@ private fun TvFullscreenPanel(
                 val choices = presentation.contentChoices()
                 choices.forEach { (choice, label) ->
                     val selected = choice == presentation.content
-                    TvTab(stringResource(label), selected,
-                        if (selected) Modifier.fillMaxWidth().focusRequester(focus) else Modifier.fillMaxWidth()
+                    TvPlayerOptionRow(stringResource(label), selected,
+                        if (selected) Modifier.focusRequester(focus) else Modifier
                     ) { onContent(choice) }
+                }
+                if (onRetryLyrics != null) {
+                    TvSecondaryButton(stringResource(R.string.tv_retry_lyrics), Modifier.fillMaxWidth(), onClick = onRetryLyrics)
                 }
                 TvSecondaryButton(stringResource(R.string.close), Modifier.fillMaxWidth(), onClick = onClose)
             } else {

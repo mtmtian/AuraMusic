@@ -113,10 +113,10 @@ class TvInteractionTest {
         val track = TvPlayerPresentation().trackChanged("current")
         val loaded = track.lyricsResult(track.lyricsRequest, TvLyricsAvailability.Synced)
         val queue = track.choose(TvContent.Queue)
-        assertEquals(TvContent.Queue, track.content)
+        assertEquals(TvContent.Cover, track.content)
         assertEquals(TvContent.Lyrics, loaded.content)
         assertEquals(TvContent.Queue, queue.lyricsResult(queue.lyricsRequest, TvLyricsAvailability.Synced).content)
-        assertEquals(TvContent.Queue, track.choose(TvContent.Lyrics).content)
+        assertEquals(TvContent.Cover, track.choose(TvContent.Lyrics).content)
         assertEquals(TvContent.Lyrics, loaded.choose(TvContent.Queue).choose(TvContent.Lyrics).content)
     }
 

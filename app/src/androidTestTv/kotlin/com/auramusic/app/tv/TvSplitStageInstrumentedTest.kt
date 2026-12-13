@@ -13,7 +13,8 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontWeight
+import com.auramusic.app.ui.tv.TvLyricRest
+import com.auramusic.app.ui.tv.TvLyricCurrent
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.unit.Constraints
@@ -69,7 +70,7 @@ class TvSplitStageInstrumentedTest {
                 activity.setContent {
                     val measurer = rememberTextMeasurer()
                     LaunchedEffect(measurer) {
-                        for ((width, size, height) in listOf(Triple(1072, 28, 36), Triple(1344, 38, 48), Triple(720, 32, 40))) {
+                        for ((width, size, height) in listOf(Triple(936, 28, 36), Triple(1072, 28, 36), Triple(1344, 38, 48), Triple(720, 32, 40))) {
                             val style = TextStyle(fontFamily = TvManrope, fontSize = size.sp,
                                 lineHeight = height.sp, lineBreak = LineBreak.Heading)
                             val constraints = Constraints(maxWidth = width)
@@ -77,7 +78,7 @@ class TvSplitStageInstrumentedTest {
                                 "山间的月亮 shines over the river 春天回来了", "W".repeat(48))) {
                                 val locked = measurer.tvWrapLyric(line, style, width)
                                 assertEquals(line, locked.text.replace("\n", ""))
-                                val layouts = listOf(FontWeight.Medium, FontWeight.ExtraBold).map { weight ->
+                                val layouts = listOf(TvLyricRest, TvLyricCurrent).map { weight ->
                                     measurer.measure(locked, style.copy(fontWeight = weight), constraints = constraints)
                                 }
                                 val (normal, current) = layouts

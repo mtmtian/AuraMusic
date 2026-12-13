@@ -56,6 +56,13 @@ internal class TvFocusVisit(initial: TvFocusBookmark?, private val save: (TvFocu
         return pending != null
     }
 
+    // An explicit retry may hand focus back once. Any later direction key cancels this.
+    fun retryContent() {
+        usedRemote = false
+        receivedContentFocus = false
+        cancel()
+    }
+
     fun noteInput() {
         usedRemote = true
         cancel()

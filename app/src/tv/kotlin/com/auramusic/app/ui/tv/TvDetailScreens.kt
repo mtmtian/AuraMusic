@@ -167,6 +167,7 @@ fun TvAlbumDetailScreen(
 
     val catalog = LocalTvCatalog.current
     val session = catalog?.session
+    val visit = LocalTvFocusVisit.current
     // Wait for both Room results before deciding whether this is a local-only release.
     val snapshot by remember(database, albumId) {
         combine(database.album(albumId), database.albumSongs(albumId)) { album, songs -> album to songs }
@@ -263,8 +264,12 @@ fun TvAlbumDetailScreen(
         // The title is already this layout's own.
         backdropArtist = displaySubtitle,
         loading = displaySongs.isEmpty() && (snapshot == null || fetch && remote == null && !albumFailed),
-        errorMessage = if (fetch && albumFailed) stringResource(R.string.error_loading) else null,
-        onRetry = { albumFailed = false; albumReload++ },
+        errorMessage = when {
+            fetch && albumFailed -> stringResource(R.string.tv_album_unavailable)
+            displaySongs.isEmpty() && snapshot != null && (!fetch || remote != null) -> stringResource(R.string.tv_album_unavailable)
+            else -> null
+        },
+        onRetry = if (fetch) ({ visit?.retryContent(); albumFailed = false; albumReload++ }) else null,
     )
 }
 
@@ -519,6 +524,7 @@ fun TvCanvasBackdrop(
      * everywhere but over media.
      */
     scrimColor: Color? = null,
+    lyricWash: androidx.compose.ui.graphics.Brush? = null,
 ) {
     val (auraCanvasEnabled, _) = rememberPreference(AuraCanvasEnabledKey, defaultValue = false)
     if (auraCanvasEnabled && (!imageUrl.isNullOrBlank() || !backdropTitle.isNullOrBlank() || !backdropArtist.isNullOrBlank())) {
@@ -534,8 +540,11 @@ fun TvCanvasBackdrop(
                 modifier = Modifier.fillMaxSize(),
             )
             val behind = scrimColor ?: MaterialTheme.colorScheme.background
-            Box(Modifier.fillMaxSize().background(behind.copy(alpha = 0.82f)))
+            if (lyricWash != null) Box(Modifier.fillMaxSize().background(lyricWash, alpha = 0.94f))
+            else Box(Modifier.fillMaxSize().background(behind.copy(alpha = 0.82f)))
         }
+    } else if (lyricWash != null) {
+        Box(modifier.fillMaxSize().background(lyricWash))
     } else TvCoverWash(imageUrl, modifier)
 }
 
@@ -589,7 +598,7 @@ private fun TvDetailLayout(
     }
     val focusShelf = displaySongs.isEmpty() && hasShelves && accountSaved
     LaunchedEffect(loading, displaySongs.isNotEmpty(), focusShelf) {
-        if (visit?.pending == null && visit?.usedRemote != true) {
+        if (!loading && visit?.pending == null && visit?.usedRemote != true) {
             androidx.compose.runtime.withFrameNanos { }
             if (visit?.usedRemote != true && !runCatching { entryFocus.requestFocus() }.getOrDefault(false)) onNavigateUp?.invoke()
         }
@@ -630,7 +639,7 @@ private fun TvDetailLayout(
                 } else if (showLikeButton) {
                     TvSecondaryButton(
                         stringResource(if (roundArtwork) { if (isLiked) R.string.subscribed else R.string.subscribe } else { if (isLiked) R.string.liked else R.string.like }),
-                        Modifier.fillMaxWidth().then(if (displaySongs.isEmpty()) Modifier.focusRequester(entryFocus) else Modifier),
+                        Modifier.fillMaxWidth().then(if (displaySongs.isEmpty() && errorMessage == null) Modifier.focusRequester(entryFocus) else Modifier),
                         onClick = onLikeClick,
                     )
                 }
@@ -661,8 +670,12 @@ private fun TvDetailLayout(
                 if (displaySongs.isEmpty()) item {
                     when {
                         loading -> TvLoadingScreen()
+                        errorMessage != null && onRetry == null -> Column {
+                            Text(errorMessage)
+                            TvPrimaryButton(stringResource(R.string.close), focusRequester = entryFocus, onClick = onBackClick)
+                        }
                         errorMessage != null -> TvErrorScreen(
-                            errorMessage, onRetry = onRetry, focusRequester = if (showLikeButton && !accountSaved) null else entryFocus,
+                            errorMessage, onRetry = onRetry, focusRequester = entryFocus,
                         )
                         else -> if (!roundArtwork) TvEmptyState(stringResource(R.string.playlist_is_empty))
                     }

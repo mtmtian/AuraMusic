@@ -34,6 +34,7 @@ import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -53,7 +54,6 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.withStyle
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.auramusic.app.lyrics.LyricsUtils
@@ -66,9 +66,10 @@ internal fun TvLyrics(
     modifier: Modifier = Modifier,
     full: Boolean = false,
     tabsFocus: FocusRequester = FocusRequester.Default,
+    activeColor: Color? = null,
 ) {
     key(lyrics) {
-        TvLyricLines(lyrics, positionMs, modifier, full, tabsFocus, rememberLazyListState())
+        TvLyricLines(lyrics, positionMs, modifier, full, tabsFocus, rememberLazyListState(), activeColor)
     }
 }
 
@@ -80,6 +81,7 @@ internal fun TvLyricLines(
     full: Boolean,
     tabsFocus: FocusRequester,
     state: LazyListState,
+    activeColor: Color? = null,
 ) {
     val timed = remember(lyrics) {
         LyricsUtils.parseLyrics(lyrics).filter { it.text.isNotBlank() }.sortedBy { it.time }
@@ -97,11 +99,11 @@ internal fun TvLyricLines(
         fontSize = base.fontSize * if (full) (38f / 22f) else (28f / 22f),
         lineHeight = base.lineHeight * if (full) (48f / 26f) else (36f / 26f),
         fontFamily = TvManrope,
-        fontWeight = FontWeight.ExtraBold,
+        fontWeight = TvLyricCurrent,
         textAlign = TextAlign.Left,
         lineBreak = LineBreak.Heading,
     )
-    val spacing = if (full) 10.dp else 19.dp
+    val spacing = if (full) 10.dp else 14.dp
     val translationSize = base.fontSize * if (full) 1f else (18f / 22f)
     val translationHeight = base.lineHeight * if (full) (30f / 26f) else (23f / 26f)
     val scrollStep = with(LocalDensity.current) { (lyricStyle.lineHeight.toPx() + spacing.toPx()) * 3 }
@@ -151,7 +153,7 @@ internal fun TvLyricLines(
             when {
                 timed.isEmpty() -> 0.dp
                 full -> (viewportHeight / 2).toDp()
-                else -> minOf(38.dp, (viewportHeight / 8).toDp())
+                else -> minOf(10.dp, (viewportHeight / 8).toDp())
             }
         }),
         verticalArrangement = Arrangement.spacedBy(spacing),
@@ -204,8 +206,9 @@ internal fun TvLyricLines(
                     }
                 },
                 style = lyricStyle,
-                fontWeight = if (index == active) FontWeight.ExtraBold else FontWeight.Medium,
+                fontWeight = if (index == active) TvLyricCurrent else TvLyricRest,
                 color = when {
+                    index == active && activeColor != null -> activeColor
                     index == active && palette.onBackground == TvFocusFill -> TvActiveLyric
                     full -> lerp(palette.onBackground, palette.background, tvLyricContext(index, active))
                     else -> palette.onBackground.copy(alpha = tvSplitLineAlpha(index, active))
@@ -222,7 +225,7 @@ internal fun TvLyricLines(
 internal fun TextMeasurer.tvWrapLyric(line: String, style: TextStyle, width: Int): AnnotatedString {
     var text = tvLyricText(line)
     if (width <= 0) return text
-    for (weight in listOf(FontWeight.ExtraBold, FontWeight.Medium)) {
+    for (weight in listOf(TvLyricCurrent, TvLyricRest)) {
         val layout = measure(text, style.copy(fontWeight = weight), constraints = Constraints(maxWidth = width))
         if (layout.lineCount == 1) continue
         val rows = (1 until layout.lineCount).map(layout::getLineStart)

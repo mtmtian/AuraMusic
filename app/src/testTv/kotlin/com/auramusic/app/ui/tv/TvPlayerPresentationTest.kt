@@ -24,7 +24,7 @@ class TvPlayerPresentationTest {
                         val expected = when {
                             enabled && video == TvVideoAvailability.Ready -> TvContent.Video
                             lyrics in listOf(TvLyricsAvailability.Synced, TvLyricsAvailability.Plain) -> TvContent.Lyrics
-                            else -> TvContent.Queue
+                            else -> TvContent.Cover
                         }
                         assertEquals(state.toString(), expected, state.content)
                     }
@@ -68,7 +68,7 @@ class TvPlayerPresentationTest {
     }
 
     @Test
-    fun fullscreenVideoFailureFallsBackToLyricsOrQueueWithoutAFlash() {
+    fun fullscreenVideoFailureFallsBackToLyricsOrCoverWithoutAFlash() {
         val lyrics = track.lyricsResult(track.lyricsRequest, TvLyricsAvailability.Synced)
         val fullscreen = TvPlayerFullscreenState(lyrics.track)
         val available = lyrics.videoResult(lyrics.videoRequest, TvVideoAvailability.Available)
@@ -78,7 +78,7 @@ class TvPlayerPresentationTest {
 
         val noLyrics = track.videoResult(track.videoRequest, TvVideoAvailability.Available)
             .videoResult(track.videoRequest, TvVideoAvailability.Failed)
-        assertFalse(TvPlayerFullscreenState(noLyrics.track).visible(noLyrics))
+        assertTrue(TvPlayerFullscreenState(noLyrics.track).visible(noLyrics))
     }
 
     @Test
@@ -130,7 +130,7 @@ class TvPlayerPresentationTest {
         assertTrue(mode.visible(video, userBrowsing = true))
         val pending = video.newVideoRequest().let { it.videoResult(it.videoRequest, TvVideoAvailability.Available) }
         assertTrue(mode.visible(pending, changingQuality = true))
-        assertFalse(mode.visible(pending.videoResult(pending.videoRequest, TvVideoAvailability.Failed), changingQuality = true))
+        assertTrue(mode.visible(pending.videoResult(pending.videoRequest, TvVideoAvailability.Failed), changingQuality = true))
         assertFalse(mode.visible(video.choose(TvContent.Queue)))
         assertFalse(mode.visible(track.withVideo(), userBrowsing = true))
     }
@@ -155,10 +155,10 @@ class TvPlayerPresentationTest {
     }
 
     @Test
-    fun failureAfterStartFallsToLyricsBeforeQueueAndIgnoresMoreFrames() {
+    fun failureAfterStartFallsToCoverThenLyricsAndIgnoresMoreFrames() {
         val video = track.withVideo().choose(TvContent.Video)
         val failed = video.videoResult(video.videoRequest, TvVideoAvailability.Failed)
-        assertEquals(TvContent.Queue, failed.content)
+        assertEquals(TvContent.Cover, failed.content)
         assertFalse(failed.canChooseVideo)
         assertSame(failed, failed.videoResult(video.videoRequest, TvVideoAvailability.Ready))
         assertEquals(TvContent.Lyrics, failed.lyricsResult(failed.lyricsRequest, TvLyricsAvailability.Plain).content)
@@ -168,7 +168,7 @@ class TvPlayerPresentationTest {
     fun failureBeforeFirstFrameNeverShowsVideo() {
         val available = track.videoResult(track.videoRequest, TvVideoAvailability.Available)
         val failed = available.videoResult(available.videoRequest, TvVideoAvailability.Failed)
-        assertEquals(TvContent.Queue, failed.content)
+        assertEquals(TvContent.Cover, failed.content)
         assertSame(failed, failed.videoResult(failed.videoRequest, TvVideoAvailability.Ready))
     }
 
@@ -231,7 +231,7 @@ class TvPlayerPresentationTest {
     fun lyricsFromPreviousQueueOccurrenceCannotLeakToTheSameMediaId() {
         val next = track.trackChanged("song", newOccurrence = true)
         val stale = next.lyricsResult(track.lyricsRequest, TvLyricsAvailability.Synced)
-        assertEquals(TvContent.Queue, stale.content)
+        assertEquals(TvContent.Cover, stale.content)
         assertEquals(TvContent.Lyrics, next.lyricsResult(next.lyricsRequest, TvLyricsAvailability.Plain).content)
     }
 
@@ -245,11 +245,21 @@ class TvPlayerPresentationTest {
     }
 
     @Test
+    fun manualQueueAndCoverSurviveLateRepliesUntilTrackChanges() {
+        val cover = track.choose(TvContent.Cover)
+        val queue = track.choose(TvContent.Queue)
+        assertEquals(TvContent.Cover, cover.withVideo().lyricsResult(cover.lyricsRequest, TvLyricsAvailability.Plain).content)
+        assertEquals(TvContent.Queue, queue.withVideo().content)
+        assertEquals(TvContent.Video, cover.trackChanged("next").withVideo().content)
+        assertFalse(TvPlayerFullscreenState(track.track).exit().visible(track))
+    }
+
+    @Test
     fun noMediaOrContentHasAnHonestFallback() {
         val empty = track.trackChanged(null)
         assertEquals(TvContent.Empty, empty.content)
         assertEquals(TvContent.Queue, empty.copy(hasQueue = true).content)
-        assertEquals(TvContent.Queue, track.videoResult(track.videoRequest, TvVideoAvailability.Unavailable)
+        assertEquals(TvContent.Cover, track.videoResult(track.videoRequest, TvVideoAvailability.Unavailable)
             .lyricsResult(track.lyricsRequest, TvLyricsAvailability.None).content)
         for (choice in listOf(TvContent.Lyrics, TvContent.Video, TvContent.Empty)) {
             assertSame(track, track.choose(choice))

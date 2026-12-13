@@ -20,7 +20,7 @@ private const val UseSerifLyrics = true
 @OptIn(ExperimentalTextApi::class)
 internal fun tvVariableFont(resource: Int, maxWeight: FontWeight = FontWeight.Black): FontFamily = FontFamily(
     listOf(
-        FontWeight.Normal, FontWeight.Medium, FontWeight.SemiBold,
+        FontWeight.Normal, TvLyricRest, FontWeight.Medium, FontWeight.SemiBold,
         FontWeight.Bold, FontWeight.ExtraBold, FontWeight.Black,
     ).filter { it <= maxWeight }
         .map { weight ->
@@ -31,6 +31,9 @@ internal fun tvVariableFont(resource: Int, maxWeight: FontWeight = FontWeight.Bl
             )
         },
 )
+
+internal val TvLyricRest = FontWeight(450)
+internal val TvLyricCurrent = FontWeight.SemiBold
 
 internal val TvManrope by lazy {
     if (Build.VERSION.SDK_INT >= 26) tvVariableFont(R.font.manrope, FontWeight.ExtraBold) else FontFamily.SansSerif

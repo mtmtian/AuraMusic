@@ -329,7 +329,9 @@ private fun MusicResponsiveListItemRenderer.tvAlbum(): AlbumItem? {
         browseId = browseId, playlistId = PageHelper.watchEndpoint(this)?.playlistId.orEmpty(),
         title = flexColumns.firstOrNull()?.musicResponsiveListItemFlexColumnRenderer?.text?.runs?.firstOrNull()?.text
             ?: return null,
-        artists = null, thumbnail = thumbnail?.musicThumbnailRenderer?.getThumbnailUrl().orEmpty(),
+        artists = PageHelper.extractRuns(flexColumns, "MUSIC_PAGE_TYPE_ARTIST").map {
+            Artist(it.text, it.navigationEndpoint?.browseEndpoint?.browseId)
+        }, thumbnail = thumbnail?.musicThumbnailRenderer?.getThumbnailUrl().orEmpty(),
         explicit = badges?.any { it.musicInlineBadgeRenderer?.icon?.iconType == "MUSIC_EXPLICIT_BADGE" } == true,
     )
 }
@@ -340,7 +342,11 @@ private fun MusicTwoRowItemRenderer.tvAlbum(): AlbumItem? {
     // TV opens album detail by browseId, even if no overlay playlist was provided.
     return AlbumItem(
         browseId = browseId, playlistId = PageHelper.watchEndpoint(this)?.playlistId.orEmpty(),
-        title = title.runs?.firstOrNull()?.text ?: return null, artists = null,
+        title = title.runs?.firstOrNull()?.text ?: return null,
+        artists = subtitle?.runs.orEmpty().mapNotNull { run ->
+            val id = run.navigationEndpoint?.browseEndpoint?.browseId ?: return@mapNotNull null
+            if (id.startsWith("UC")) Artist(run.text, id) else null
+        },
         thumbnail = thumbnailRenderer.musicThumbnailRenderer?.getThumbnailUrl().orEmpty(),
         explicit = subtitleBadges?.any { it.musicInlineBadgeRenderer?.icon?.iconType == "MUSIC_EXPLICIT_BADGE" } == true,
     )

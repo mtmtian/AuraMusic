@@ -5,7 +5,7 @@
 
 package com.auramusic.app.ui.tv
 
-internal enum class TvContent { Video, Lyrics, Queue, Empty }
+internal enum class TvContent { Video, Lyrics, Cover, Queue, Empty }
 internal enum class TvVideoAvailability { Unknown, Available, Ready, Unavailable, Failed }
 internal enum class TvLyricsAvailability { Unknown, Synced, Plain, None }
 
@@ -22,7 +22,7 @@ internal data class TvPlayerFullscreenState(
     fun exit() = copy(manualFullscreen = false, splitLocked = true)
     fun choose(content: TvContent) = when (content) {
         TvContent.Queue -> exit()
-        TvContent.Lyrics -> enter()
+        TvContent.Lyrics, TvContent.Cover -> enter()
         TvContent.Video -> TvPlayerFullscreenState(track)
         else -> this
     }
@@ -38,7 +38,7 @@ internal data class TvPlayerFullscreenState(
         if (userBrowsing && presentation.manual == null) return false
         if (changingQuality && presentation.wantsVideo) return true
         return when (presentation.content) {
-            TvContent.Video -> true
+            TvContent.Video, TvContent.Cover -> true
             TvContent.Lyrics -> presentation.manual == TvContent.Lyrics || !presentation.videoEnabled ||
                 presentation.video == TvVideoAvailability.Unavailable || presentation.video == TvVideoAvailability.Failed
             else -> false
@@ -67,8 +67,9 @@ internal data class TvPlayerPresentation(
         get() = when {
             track.mediaId == null -> if (hasQueue) TvContent.Queue else TvContent.Empty
             wantsVideo && video == TvVideoAvailability.Ready -> TvContent.Video
-            manual != TvContent.Queue && hasLyrics -> TvContent.Lyrics
-            else -> TvContent.Queue
+            manual == TvContent.Queue -> TvContent.Queue
+            hasLyrics && manual != TvContent.Cover -> TvContent.Lyrics
+            else -> TvContent.Cover
         }
 
     fun trackChanged(mediaId: String?, newOccurrence: Boolean = false): TvPlayerPresentation =
@@ -108,6 +109,7 @@ internal data class TvPlayerPresentation(
         val available = when (content) {
             TvContent.Video -> canChooseVideo
             TvContent.Lyrics -> track.mediaId != null && hasLyrics
+            TvContent.Cover -> track.mediaId != null && !hasLyrics
             TvContent.Queue -> track.mediaId != null || hasQueue
             TvContent.Empty -> false
         }

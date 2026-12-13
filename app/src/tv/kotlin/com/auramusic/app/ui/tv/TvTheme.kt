@@ -57,6 +57,11 @@ internal val TvActiveLyric = Color(0xFFFFFDF8)
 internal val TvSecondaryText = Color(0xFFD7E0E8)
 internal val TvPlayingText = Color(0xFF3FE3CB)
 internal val TvPlayingOnFocus = Color(0xFF006A5C)
+internal val tvFocusSurface: Color
+    @Composable get() = if (MaterialTheme.colorScheme.background == TvFocusFill) TvFocusInk else TvFocusFill
+internal val tvFocusContent: Color
+    @Composable get() = if (MaterialTheme.colorScheme.background == TvFocusFill) TvFocusFill else TvFocusInk
+
 private val Panel = Color(0xFF14263D)
 private val Control = Color(0xFF203853)
 private val CoverFallback = Color(0xFF1B3A52)
@@ -66,16 +71,13 @@ internal fun Modifier.tvTopBarGlass(): Modifier {
     val light = MaterialTheme.colorScheme.background == TvFocusFill
     return drawWithCache {
         val wash = Brush.verticalGradient(
-            if (light) listOf(TvFocusInk.copy(alpha = 0.88f), TvFocusInk.copy(alpha = 0.76f))
+            if (light) listOf(TvFocusFill.copy(alpha = 0.94f), TvFocusFill.copy(alpha = 0.78f))
             else listOf(TvFocusInk.copy(alpha = 0.62f), TvFocusInk.copy(alpha = 0.16f)),
         )
-        val highlight = Brush.linearGradient(
-            listOf(TvFocusFill.copy(alpha = 0.07f), Color.Transparent),
-            end = Offset(size.width * 0.42f, size.height),
-        )
+        val edge = (if (light) TvFocusInk else TvFocusFill).copy(alpha = 0.08f)
         onDrawBehind {
             drawRect(wash)
-            drawRect(highlight)
+            drawLine(edge, Offset(0f, size.height), Offset(size.width, size.height), 1.dp.toPx())
         }
     }
 }
@@ -100,8 +102,9 @@ internal fun TvCoverWash(url: String?, modifier: Modifier = Modifier) {
             } ?: CoverFallback
         }
     }
-    if (background == TvFocusInk) {
-        Box(modifier.fillMaxSize().background(Brush.linearGradient(listOf(tint, background, background))))
+    if (background != Color.Black) {
+        val edge = if (background == TvFocusFill) androidx.compose.ui.graphics.lerp(background, tint, 0.08f) else tint
+        Box(modifier.fillMaxSize().background(Brush.linearGradient(listOf(edge, background, background))))
     }
 }
 

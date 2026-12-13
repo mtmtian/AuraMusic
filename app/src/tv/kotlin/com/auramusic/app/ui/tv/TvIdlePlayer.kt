@@ -90,9 +90,10 @@ internal fun TvQuietSplit(track: MediaMetadata, lyrics: String?, position: Long,
         Box(Modifier.fillMaxSize()) {
             val label = rememberTvTrackLabel(track)
             TvCoverWash(label.thumbnailUrl)
-            TvSplitStage(label, position, duration) {
-                if (lyrics != null) TvLyrics(lyrics, position, Modifier.fillMaxSize())
-                else Text(stringResource(R.string.lyrics_not_found))
+            if (lyrics.isNullOrBlank()) TvCenteredArt(label)
+            else TvSplitStage(label, position, duration) {
+                TvLyrics(lyrics, position, Modifier.fillMaxSize(),
+                    activeColor = rememberTvLyricPalette(label.thumbnailUrl, MaterialTheme.colorScheme.background).active)
             }
         }
     }

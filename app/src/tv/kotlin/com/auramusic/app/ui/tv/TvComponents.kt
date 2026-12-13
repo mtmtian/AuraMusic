@@ -48,7 +48,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.FocusDirection
@@ -157,18 +156,18 @@ internal fun TvTrackRow(
     onClick: () -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
-    val secondary = if (focused) Color(0xFF44546A) else MaterialTheme.colorScheme.onSurfaceVariant
+    val secondary = if (focused) tvFocusContent.copy(alpha = 0.8f) else MaterialTheme.colorScheme.onSurfaceVariant
     val foreground = when {
-        current && focused -> TvPlayingOnFocus
+        current && focused -> if (tvFocusSurface == TvFocusInk) TvPlayingText else TvPlayingOnFocus
         current -> MaterialTheme.colorScheme.primary
-        focused -> TvFocusInk
+        focused -> tvFocusContent
         else -> MaterialTheme.colorScheme.onSurface
     }
     Row(
         modifier.fillMaxWidth().heightIn(min = 44.dp).tvResponse(focused, wide = true)
             .onFocusChanged { focused = it.isFocused }
             .clip(TvShape.control)
-            .background(if (focused) TvFocusFill else Color.Transparent)
+            .background(if (focused) tvFocusSurface else Color.Transparent)
             .clickable(onClick = onClick)
             .padding(horizontal = 8.dp, vertical = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -219,8 +218,8 @@ fun TvPrimaryButton(
         onClick = onClick,
         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
         colors = ButtonDefaults.buttonColors(
-            containerColor = if (isFocused) TvFocusFill else MaterialTheme.colorScheme.surfaceVariant,
-            contentColor = if (isFocused) TvFocusInk else MaterialTheme.colorScheme.onSurface,
+            containerColor = if (isFocused) tvFocusSurface else MaterialTheme.colorScheme.surfaceVariant,
+            contentColor = if (isFocused) tvFocusContent else MaterialTheme.colorScheme.onSurface,
         ),
         shape = shape,
         modifier = modifier
@@ -248,7 +247,7 @@ fun TvSecondaryButton(
         onClick = onClick,
         border = if (isFocused) null else ButtonDefaults.outlinedButtonBorder(),
         colors = ButtonDefaults.outlinedButtonColors(
-            containerColor = if (isFocused) TvFocusFill else Color.Transparent,
+            containerColor = if (isFocused) tvFocusSurface else Color.Transparent,
         ),
         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
         shape = shape,
@@ -256,7 +255,7 @@ fun TvSecondaryButton(
             .heightIn(min = TvSpacing.controlHeight).tvResponse(isFocused)
             .onFocusChanged { isFocused = it.isFocused },
     ) {
-        Text(text = label, color = if (isFocused) TvFocusInk else MaterialTheme.colorScheme.onSurface)
+        Text(text = label, color = if (isFocused) tvFocusContent else MaterialTheme.colorScheme.onSurface)
     }
 }
 
@@ -285,21 +284,19 @@ internal fun TvTab(
     label: String,
     selected: Boolean,
     modifier: Modifier = Modifier,
-    onGlass: Boolean = false,
     onClick: () -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
     val shape = TvShape.control
     val foreground = when {
-        focused -> TvFocusInk
-        onGlass -> if (selected) TvFocusFill else TvSecondaryText
+        focused -> tvFocusContent
         selected -> MaterialTheme.colorScheme.onSurface
         else -> MaterialTheme.colorScheme.onSurfaceVariant
     }
     Button(
         onClick = onClick,
         colors = ButtonDefaults.buttonColors(
-            containerColor = if (focused) TvFocusFill else Color.Transparent,
+            containerColor = if (focused) tvFocusSurface else Color.Transparent,
             contentColor = foreground,
         ),
         shape = shape,
@@ -309,22 +306,15 @@ internal fun TvTab(
             .semantics { this.selected = selected }
             .onFocusChanged { focused = it.isFocused },
     ) {
-        Column(
-            modifier = Modifier.drawBehind {
-                if (selected && focused) {
-                    val offset = 5.dp.toPx()
-                    val x = if (layoutDirection == androidx.compose.ui.unit.LayoutDirection.Ltr) -offset else size.width + offset
-                    drawCircle(TvPlayingOnFocus, 2.5.dp.toPx(), androidx.compose.ui.geometry.Offset(x, size.height / 2f))
-                }
-            },
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
+        Box(Modifier.height(28.dp), contentAlignment = Alignment.Center) {
             Text(label, style = MaterialTheme.typography.titleSmall, maxLines = 1)
-            Box(
-                Modifier.width(20.dp).height(2.5.dp).background(
-                    if (selected && !focused) TvPlayingText else Color.Transparent, RoundedCornerShape(2.dp),
-                ),
-            )
+            if (selected && !focused) {
+                Box(
+                    Modifier.align(Alignment.BottomCenter).width(20.dp).height(2.dp)
+                        .background(MaterialTheme.colorScheme.onSurface,
+                            RoundedCornerShape(2.dp)),
+                )
+            }
         }
     }
 }

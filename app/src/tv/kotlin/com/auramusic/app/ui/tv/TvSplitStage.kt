@@ -7,6 +7,10 @@ package com.auramusic.app.ui.tv
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -31,6 +35,21 @@ internal fun rememberTvTrackLabel(track: MediaMetadata): TvTrackLabel = remember
     TvTrackLabel(track.id, track.title, track.artists.joinToString(", ") { it.name }, track.thumbnailUrl)
 }
 
+@Composable
+internal fun TvCenteredArt(track: TvTrackLabel, modifier: Modifier = Modifier) {
+    BoxWithConstraints(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        val width = minOf(288.dp, maxWidth * 0.72f, (maxHeight - 92.dp).coerceAtLeast(96.dp))
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            TvCover(track.thumbnailUrl, Modifier.size(width))
+            Text(track.title, Modifier.fillMaxWidth(0.76f), style = MaterialTheme.typography.headlineSmall,
+                textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (track.artists.isNotBlank()) Text(track.artists, Modifier.fillMaxWidth(0.76f),
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
 // Both entries keep a fixed right viewport. The transport slot never collapses.
 // The passive entry has no transport, selectable tabs or actionable progress bar.
 @Composable
@@ -38,6 +57,7 @@ internal fun TvSplitStage(
     track: TvTrackLabel?,
     position: Long,
     duration: Long,
+    queue: Boolean = false,
     opacity: () -> Float = { 0f },
     seek: ((Boolean) -> Unit)? = null,
     progressModifier: Modifier = Modifier,
@@ -46,10 +66,14 @@ internal fun TvSplitStage(
     tabs: (@Composable () -> Unit)? = null,
     pane: @Composable ColumnScope.() -> Unit,
 ) {
-    BoxWithConstraints(Modifier.fillMaxSize().padding(horizontal = 56.dp, vertical = 16.dp)) {
-        val width = minOf(256.dp, maxWidth * 0.31f, (maxHeight - 220.dp).coerceAtLeast(180.dp))
+    BoxWithConstraints(Modifier.fillMaxSize().padding(vertical = 16.dp)) {
+        val inset = minOf(76.dp, maxWidth * (76f / 960f))
+        val gap = minOf(68.dp, maxWidth * (68f / 960f))
+        val width = minOf(272.dp, maxWidth * (272f / 960f), (maxHeight - 220.dp).coerceAtLeast(180.dp))
+        val tabHeight = minOf(58.dp, maxHeight * 0.115f)
+        val bottomInset = if (queue) 16.dp else minOf(84.dp, maxHeight * 0.166f)
         val scroll = rememberScrollState()
-        Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(56.dp)) {
+        Row(Modifier.fillMaxSize().padding(horizontal = inset), horizontalArrangement = Arrangement.spacedBy(gap)) {
             Column(
                 // Align the stack to the safe bottom edge, leaving the empty
                 // transport area exactly as tall as the two real button rows.
@@ -65,15 +89,19 @@ internal fun TvSplitStage(
                         progressModifier.focusProperties { canFocus = seek != null },
                     )
                     Column(
-                        Modifier.fillMaxWidth().heightIn(min = 42.dp + 4.dp + 31.dp).tvChrome(opacity),
+                        Modifier.fillMaxWidth().height(78.dp).tvChrome(opacity),
                         verticalArrangement = Arrangement.spacedBy(4.dp),
-                    ) { controls?.invoke(this, width) }
+                    ) {
+                        CompositionLocalProvider(
+                            androidx.compose.material3.LocalMinimumInteractiveComponentSize provides Dp.Unspecified,
+                        ) { controls?.invoke(this, width) }
+                    }
                 }
             }
             Column(Modifier.weight(1f).fillMaxHeight().then(paneModifier)) {
-                Box(Modifier.height(48.dp).fillMaxWidth().tvChrome(opacity)) { tabs?.invoke() }
+                Box(Modifier.height(tabHeight).fillMaxWidth().tvChrome(opacity)) { tabs?.invoke() }
                 Column(
-                    Modifier.fillMaxWidth().weight(1f).padding(bottom = 32.dp),
+                    Modifier.fillMaxWidth().weight(1f).padding(bottom = bottomInset),
                     verticalArrangement = Arrangement.spacedBy(TvSpacing.gap),
                     content = pane,
                 )

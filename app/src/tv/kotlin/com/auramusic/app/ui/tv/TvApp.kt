@@ -110,6 +110,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -707,7 +708,7 @@ private fun TvTopBar(
         val compact = maxWidth < 790.dp
         Row(
             Modifier.fillMaxSize()
-                .padding(horizontal = TvSpacing.safeHorizontal)
+                .padding(start = TvSpacing.safeHorizontal - 10.dp, end = TvSpacing.safeHorizontal)
                 .onFocusChanged { onFocusChanged(it.hasFocus) }
                 .focusGroup()
                 .onPreviewKeyEvent { event ->
@@ -724,26 +725,11 @@ private fun TvTopBar(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            Icon(
-                painterResource(R.drawable.ic_launcher_foreground),
-                contentDescription = null,
-                tint = Color.Unspecified,
-                modifier = Modifier.size(26.dp),
-            )
-            if (!compact) {
-                Text(
-                    if (BuildConfig.PROJECTOR_BUILD) stringResource(R.string.app_name) else "AuraMusic",
-                    Modifier.padding(end = 22.dp),
-                    color = TvFocusFill,
-                    style = MaterialTheme.typography.titleMedium,
-                )
-            }
             TvSection.entries.forEach { tab ->
                 TvTab(
                     stringResource(tab.label),
                     selected = tab == section,
                     modifier = if (tab == section) Modifier.focusRequester(topBarFocus) else Modifier,
-                    onGlass = true,
                     onClick = { onSectionSelect(tab) },
                 )
             }
@@ -752,12 +738,12 @@ private fun TvTopBar(
                 var miniFocused by remember { mutableStateOf(false) }
                 Surface(
                     onClick = onOpenPlayer,
-                    modifier = Modifier.width(if (compact) 40.dp else 192.dp)
+                    modifier = Modifier.width(if (compact) 40.dp else 232.dp)
                         .height(40.dp).tvResponse(miniFocused).focusRequester(miniFocus)
                         .onFocusChanged { miniFocused = it.isFocused },
                     shape = RoundedCornerShape(6.dp),
-                    color = if (miniFocused) TvFocusFill else Color.Transparent,
-                    contentColor = if (miniFocused) TvFocusInk else TvFocusFill,
+                    color = if (miniFocused) tvFocusSurface else Color.Transparent,
+                    contentColor = if (miniFocused) tvFocusContent else MaterialTheme.colorScheme.onSurface,
                 ) {
                     Row(
                         Modifier.padding(horizontal = 4.dp),
@@ -769,10 +755,10 @@ private fun TvTopBar(
                             Text(
                                 title,
                                 color = when {
-                                    isPlaying && miniFocused -> TvPlayingOnFocus
-                                    isPlaying -> TvPlayingText
-                                    miniFocused -> TvFocusInk
-                                    else -> TvFocusFill
+                                    isPlaying && miniFocused -> if (tvFocusSurface == TvFocusInk) TvPlayingText else TvPlayingOnFocus
+                                    isPlaying -> MaterialTheme.colorScheme.primary
+                                    miniFocused -> tvFocusContent
+                                    else -> MaterialTheme.colorScheme.onSurface
                                 },
                                 style = MaterialTheme.typography.titleSmall,
                                 maxLines = 1,
@@ -780,7 +766,7 @@ private fun TvTopBar(
                             )
                             Text(
                                 artist,
-                                color = if (miniFocused) TvFocusInk else TvSecondaryText,
+                                color = if (miniFocused) tvFocusContent else MaterialTheme.colorScheme.onSurfaceVariant,
                                 style = MaterialTheme.typography.bodySmall,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -793,7 +779,7 @@ private fun TvTopBar(
                     icon = if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
                     contentDescription = stringResource(if (isPlaying) R.string.pause else R.string.play),
                     size = 36.dp,
-                    tint = if (isPlaying) TvPlayingText else TvFocusFill,
+                    tint = if (isPlaying) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                 )
             }
             if (showQueue) {
@@ -802,7 +788,7 @@ private fun TvTopBar(
                     icon = Icons.AutoMirrored.Filled.QueueMusic,
                     contentDescription = stringResource(R.string.queue),
                     size = 36.dp,
-                    tint = TvFocusFill,
+                    tint = MaterialTheme.colorScheme.onSurface,
                     focusRequester = queueFocus,
                 )
             }
@@ -831,7 +817,7 @@ private fun TvFocusedDetailPanel(
     modifier: Modifier = Modifier,
 ) {
     Column(
-        modifier.height(88.dp).padding(horizontal = TvSpacing.safeHorizontal, vertical = 4.dp),
+        modifier.height(72.dp).padding(horizontal = TvSpacing.safeHorizontal, vertical = 2.dp),
         verticalArrangement = Arrangement.Center,
     ) {
         if (focusedItem != null) {
@@ -842,7 +828,7 @@ private fun TvFocusedDetailPanel(
             )
             Text(
                 focusedItem.title, style = MaterialTheme.typography.headlineLarge,
-                fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
             if (focusedItem.subtitle.isNotBlank()) Text(
                 focusedItem.subtitle, style = MaterialTheme.typography.bodySmall,
@@ -949,7 +935,7 @@ fun TvHomeScreen(
                 .focusRequester(homeFocus)
                 .onPreviewKeyEvent { event ->
                     if (event.type == KeyEventType.KeyDown && event.key == Key.DirectionUp) {
-                        if (focusedItemIndex == firstHomeFocusIndex) {
+                        if (!hasCards || focusedItemIndex == firstHomeFocusIndex) {
                             if (event.nativeKeyEvent.repeatCount == 0) onNavigateUp?.invoke()
                             true
                         } else {
@@ -1007,7 +993,11 @@ fun TvHomeScreen(
                         )
                     }
                     else -> {
-                        TvErrorScreen(stringResource(R.string.tv_home_unavailable), onRetry = { catalog.load(TvFeed.Home, refresh = true) })
+                        TvErrorScreen(stringResource(R.string.tv_home_unavailable), onRetry = {
+                            visit?.retryContent()
+                            initialCardFocused = false
+                            catalog.load(TvFeed.Home, refresh = true)
+                        })
                     }
                 }
             }
@@ -1288,7 +1278,11 @@ fun TvLibraryScreen(
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             group.forEachIndexed { col, item ->
                                 val ordinal = index * columns + col
-                                val modifier = Modifier.tvFocusItem(keys[ordinal], ordinal)
+                                val modifier = Modifier.tvFocusItem(keys[ordinal], ordinal).focusProperties {
+                                    if (index == 0 && tab != 0) up = tabFocus
+                                    if (col == 0) left = FocusRequester.Cancel
+                                    if (col == group.lastIndex) right = FocusRequester.Cancel
+                                }
                                 if (item is SongItem) {
                                     TvTrackRow(item.title, item.tvSubtitle, item.thumbnail, item.tvMetadata,
                                         item.id == current?.id, modifier.width(408.dp)) {
@@ -1750,8 +1744,8 @@ fun TvRecentSearchItem(query: String, onClick: () -> Unit, modifier: Modifier = 
             }
             .tvResponse(isFocusedState.value, wide = true),
         shape = TvShape.control,
-        color = if (isFocusedState.value) TvFocusFill else MaterialTheme.colorScheme.surfaceVariant,
-        contentColor = if (isFocusedState.value) TvFocusInk else MaterialTheme.colorScheme.onSurface,
+        color = if (isFocusedState.value) tvFocusSurface else MaterialTheme.colorScheme.surfaceVariant,
+        contentColor = if (isFocusedState.value) tvFocusContent else MaterialTheme.colorScheme.onSurface,
     ) {
         Row(
             modifier = Modifier
@@ -2033,8 +2027,8 @@ private fun TvSettingAction(
         modifier = modifier.fillMaxWidth().heightIn(min = 44.dp).tvResponse(focused, wide = true)
             .onFocusChanged { focused = it.isFocused },
         shape = TvShape.control,
-        color = if (focused) TvFocusFill else MaterialTheme.colorScheme.surface,
-        contentColor = if (focused) TvFocusInk else MaterialTheme.colorScheme.onSurface,
+        color = if (focused) tvFocusSurface else MaterialTheme.colorScheme.surface,
+        contentColor = if (focused) tvFocusContent else MaterialTheme.colorScheme.onSurface,
     ) {
         Row(
             Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
