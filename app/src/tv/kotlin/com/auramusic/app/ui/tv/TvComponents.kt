@@ -354,12 +354,7 @@ internal fun TvTextField(
     val remote = editing && !keyboardVisible && input.composition == null
     var openingCursor by remember { mutableStateOf<TextFieldValue?>(null) }
     LaunchedEffect(editing, keyboardVisible) {
-        if (editing && keyboardVisible) {
-            val anchor = openingCursor ?: return@LaunchedEffect
-            androidx.compose.runtime.withFrameNanos { }
-            input = input.tvRestoreCursor(anchor)
-            openingCursor = null
-        } else if (!editing) openingCursor = null
+        if (!editing || !keyboardVisible) openingCursor = null
     }
     TvBackPanel(remote) {
         field.requestFocus()
@@ -374,7 +369,14 @@ internal fun TvTextField(
     Column(modifier.onFocusChanged { if (!it.hasFocus && editing) onEdit(false) }.focusGroup()) {
         OutlinedTextField(
             value = input,
-            onValueChange = ::update,
+            onValueChange = { next ->
+                // A TV IME can send its initial selection after the insets animation.
+                // Consume the callback, not a guessed number of layout frames.
+                val anchor = openingCursor
+                val accepted = if (anchor == null) next else next.tvRestoreCursor(anchor)
+                if (accepted != anchor) openingCursor = null
+                update(accepted)
+            },
             label = { Text(label) },
             singleLine = true,
             readOnly = !editing,
@@ -388,6 +390,7 @@ internal fun TvTextField(
                 else when (event.key) {
                     Key.DirectionDown -> if (remote) erase.requestFocus() else focusManager.moveFocus(FocusDirection.Down)
                     Key.DirectionLeft, Key.DirectionRight -> if (remote) {
+                        openingCursor = null
                         update(input.tvMove(event.key == Key.DirectionRight))
                         true
                     } else event.key == Key.DirectionRight && focusManager.moveFocus(FocusDirection.Right)

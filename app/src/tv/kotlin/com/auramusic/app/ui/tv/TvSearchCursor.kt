@@ -26,9 +26,15 @@ internal fun TextFieldValue.tvMove(forward: Boolean): TextFieldValue {
 // Some TV keyboards move selection to the end when their window opens.
 // Restore only that startup change, never a new edit or an IME composition.
 internal fun TextFieldValue.tvRestoreCursor(anchor: TextFieldValue): TextFieldValue {
-    if (composition != null || anchor.composition != null || text != anchor.text ||
-        selection != TextRange(text.length)) return this
-    return copy(selection = anchor.selection)
+    if (composition != null || anchor.composition != null || selection != TextRange(text.length) ||
+        !anchor.selection.collapsed || anchor.selection.end == anchor.text.length) return this
+    if (text == anchor.text) return anchor
+    // An IME may batch the reset with its first commit. Keep the untouched
+    // suffix after that commit. Never rewrite a replacement or composing text.
+    if (!text.startsWith(anchor.text)) return this
+    val inserted = text.substring(anchor.text.length)
+    val offset = anchor.selection.start
+    return TextFieldValue(anchor.text.replaceRange(offset, offset, inserted), TextRange(offset + inserted.length))
 }
 
 internal fun TextFieldValue.tvBackspace(): TextFieldValue {
