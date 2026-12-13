@@ -75,6 +75,7 @@ class TvTransportInstrumentedTest {
             assertFalse(player.playWhenReady)
             assertTrue(player.seekToTvQueueWindow(target))
             assertTrue(player.playWhenReady)
+            assertTrue(player.playbackState != Player.STATE_IDLE)
             assertEquals("second", player.currentMediaItem?.mediaId)
             assertEquals(Player.REPEAT_MODE_ONE, player.repeatMode)
             player.seekToNext()

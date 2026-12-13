@@ -52,6 +52,7 @@ internal fun Player.seekToTvQueueWindow(uid: Any): Boolean {
         ?: return false
     seekToDefaultPosition(index)
     if (currentMediaItemIndex != index) return false
+    if (playbackState == Player.STATE_IDLE) prepare()
     play()
     return true
 }

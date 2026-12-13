@@ -60,6 +60,7 @@ import androidx.media3.datasource.cache.SimpleCache
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.ExoPlaybackException
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.PlayerMessage
 import androidx.media3.exoplayer.LoadControl
@@ -634,6 +635,8 @@ class MusicService :
     private var originalQueueSize: Int = 0
 
     private var consecutivePlaybackErr = 0
+    // Projectors can run the TV build without advertising FEATURE_LEANBACK.
+    private val tvBuild = com.auramusic.app.BuildConfig.FLAVOR_ui == "tv"
     private var retryJob: Job? = null
     private var retryCount = 0
     private var silenceSkipJob: Job? = null
@@ -1278,10 +1281,11 @@ class MusicService :
                     runCatching {
                         // Convert back to proper queue type
                         val restoredQueue = queue.toQueue()
+                        val generation = currentQueueGeneration
                         // Wait for player initialization before playing
                         scope.launch {
                             playerInitialized.first { it }
-                            if (isActive) {
+                            if (isActive && (!tvBuild || (generation == currentQueueGeneration && !guestVideoActive.value))) {
                                 playQueue(
                                     queue = restoredQueue,
                                     playWhenReady = false,
@@ -1336,8 +1340,9 @@ class MusicService :
                         player.shuffleModeEnabled = playerState.shuffleModeEnabled
                         playerVolume.value = playerState.volume
 
-                        // Restore position if it's still valid
-                        if (playerState.currentMediaItemIndex < player.mediaItemCount) {
+                        // TV restores index and position together from PersistQueue. A second
+                        // seek here can undo a play, seek or next command during startup.
+                        if (!tvBuild && playerState.currentMediaItemIndex < player.mediaItemCount) {
                             player.seekTo(playerState.currentMediaItemIndex, playerState.currentPosition)
                         }
                     }
@@ -1647,13 +1652,24 @@ class MusicService :
         return hasAudioFocus
     }
 
+    // All retry timers and the connectivity collector run on Main. Cancel on every
+    // transition, including between two occurrences of the same song.
+    private fun cancelTvRecovery() {
+        if (!tvBuild) return
+        retryJob?.cancel()
+        retryJob = null
+        waitingForNetworkConnection.value = false
+        retryCount = 0
+        currentMediaIdRetryCount.clear()
+    }
+
     private fun waitOnNetworkError() {
         if (waitingForNetworkConnection.value) return
         
         // Check if we've exceeded max retry attempts
         if (retryCount >= MAX_RETRY_COUNT) {
-            Timber.tag(TAG).w("Max retry count ($MAX_RETRY_COUNT) reached, stopping playback")
-            stopOnError()
+            Timber.tag(TAG).w("Max retry count ($MAX_RETRY_COUNT) reached")
+            if (tvBuild) handleFinalFailure() else stopOnError()
             retryCount = 0
             return
         }
@@ -1669,7 +1685,7 @@ class MusicService :
             delay(delayMs)
             
             if (isNetworkConnected.value && waitingForNetworkConnection.value) {
-                retryCount++
+                if (!tvBuild) retryCount++
                 triggerRetry()
             }
         }
@@ -1678,6 +1694,11 @@ class MusicService :
     private fun triggerRetry() {
         waitingForNetworkConnection.value = false
         retryJob?.cancel()
+        if (tvBuild) {
+            if (!player.playWhenReady) return
+            // Count connectivity callbacks against the same budget as timer retries.
+            retryCount++
+        }
         
         if (player.currentMediaItem != null) {
             // After 3+ failed retries, try to refresh the stream URL by seeking to current position
@@ -1694,6 +1715,7 @@ class MusicService :
     }
 
     private fun skipOnError() {
+        if (tvBuild && !player.playWhenReady) return
         /**
          * Auto skip to the next media item on error.
          *
@@ -1717,7 +1739,7 @@ class MusicService :
                 player.seekTo(nextWindowIndex, C.TIME_UNSET)
                 player.prepare()
                 // Don't start local playback if casting
-                if (castConnectionHandler?.isCasting?.value != true) {
+                if (!tvBuild && castConnectionHandler?.isCasting?.value != true) {
                     player.play()
                 }
                 return
@@ -1896,6 +1918,7 @@ class MusicService :
         // before the queue swap, so the transition handlers below treat the incoming
         // items as songs again.
         if (guestVideoActive.value) endGuestVideo(restoreQueue = false)
+        cancelTvRecovery()
         currentQueue = queue
         val queueGeneration = ++currentQueueGeneration
         queueTitle = null
@@ -1918,7 +1941,7 @@ class MusicService :
                         .filterExplicit(dataStore.get(HideExplicitKey, false))
                         .filterVideoSongs(dataStore.get(HideVideoSongsKey, false))
                 }
-            if (queueGeneration != currentQueueGeneration) return@launch
+            if (queueGeneration != currentQueueGeneration || (tvBuild && guestVideoActive.value)) return@launch
             if (queue.preloadItem != null && player.playbackState == STATE_IDLE) return@launch
             if (initialStatus.title != null) {
                 queueTitle = initialStatus.title
@@ -1957,6 +1980,13 @@ class MusicService :
             } else {
                 // Track original queue size for shuffle playlist first feature
                 originalQueueSize = initialStatus.items.size
+                // A persisted ListQueue already has its metadata and seek position.
+                // Leave it idle until the listener actually requests playback.
+                val restorePaused = tvBuild && !playWhenReady
+                if (restorePaused) {
+                    player.pause()
+                    if (player.playbackState != STATE_IDLE) player.stop()
+                }
                 player.setMediaItems(
                     initialStatus.items,
                     if (initialStatus.mediaItemIndex >
@@ -1968,7 +1998,7 @@ class MusicService :
                     },
                     initialStatus.position,
                 )
-                player.prepare()
+                if (!restorePaused) player.prepare()
                 player.playWhenReady = playWhenReady
             }
 
@@ -2144,9 +2174,10 @@ class MusicService :
         }.onSuccess { queue ->
             runCatching {
                 val restoredQueue = queue.toQueue()
+                val generation = currentQueueGeneration
                 scope.launch {
                     playerInitialized.first { it }
-                    if (isActive && !_guestVideoActive.value) {
+                    if (isActive && !_guestVideoActive.value && (!tvBuild || generation == currentQueueGeneration)) {
                         playQueue(queue = restoredQueue, playWhenReady = false)
                     }
                 }
@@ -2364,6 +2395,7 @@ class MusicService :
 
     private fun enqueueNextAutomixItemIfNeeded() {
         if (automixItems.value.isEmpty() || player.mediaItemCount == 0) return
+        if (tvBuild && !player.playWhenReady) return
         if (player.repeatMode != REPEAT_MODE_OFF || player.currentTimeline.isEmpty) return
         // On TV, automix only applies to normal (audio) songs. While a video-backed
         // song is playing it is disabled so SponsorBlock and the video queue behave
@@ -2390,7 +2422,7 @@ class MusicService :
 
     fun playNext(items: List<MediaItem>) {
         // If queue is empty or player is idle, play immediately instead
-        if (player.mediaItemCount == 0 || player.playbackState == STATE_IDLE) {
+        if (player.mediaItemCount == 0 || (player.playbackState == STATE_IDLE && !tvBuild)) {
             player.setMediaItems(items)
             player.prepare()
             // Don't start local playback if casting
@@ -2607,6 +2639,7 @@ class MusicService :
         mediaItem: MediaItem?,
         reason: Int,
     ) {
+        cancelTvRecovery()
         // Swapping sources can change the window UID without changing the song.
         // On TV the first merged source retains the original audio item's media ID.
         if (isInjectingVideoSource) {
@@ -2836,6 +2869,7 @@ class MusicService :
     }
 
     override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+        if (!playWhenReady) cancelTvRecovery()
         if (playWhenReady && projectivyPreviewFocused) {
             Timber.tag(TAG).i(
                 "Keeping AuraMusic paused while Projectivy song card is focused title=%s",
@@ -3193,8 +3227,21 @@ class MusicService :
             return
         }
         
+        if (tvBuild && error is ExoPlaybackException) {
+            // A source failure can be delivered after the listener changed tracks.
+            val period = error.mediaPeriodId
+            if (period != null && player.currentTimeline.getIndexOfPeriod(period.periodUid) != player.currentPeriodIndex) return
+        }
+
         currentTvVideo()?.let { attachment ->
             removeTvVideo(attachment.mediaId)
+            return
+        }
+
+        // An idle, failed player can still have playWhenReady=true. Only an
+        // outstanding play request permits automatic recovery on TV.
+        if (tvBuild && !player.playWhenReady) {
+            cancelTvRecovery()
             return
         }
 
@@ -3243,8 +3290,7 @@ class MusicService :
 
         when {
             isStreamDecodingError(error) -> {
-                Timber.tag(TAG).d("Stream decoding error detected, skipping to next track")
-                skipOnError()
+                if (tvBuild) handleFinalFailure() else skipOnError()
                 return
             }
             isRangeNotSatisfiableError(error) -> {
@@ -3398,9 +3444,9 @@ class MusicService :
                 // is lost, so on a normal error the recovery would pause and never resume.
                 val wasPlayingBeforeError = player.playWhenReady
 
-                // Pause playback immediately to stop the renderer
-                player.pause()
-                Timber.tag(TAG).d("Paused playback due to AudioTrack error")
+                // An errored renderer is already idle. Keep TV play intent observable
+                // so pressing pause during backoff still produces a real transition.
+                if (!tvBuild) player.pause()
                 
                 // Wait longer for audio renderer to settle before retry
                 // This prevents the renderer from continuing to fail in a loop
@@ -3427,7 +3473,7 @@ class MusicService :
                     // which would abort the resume and leave the song stuck paused. Setting
                     // playWhenReady before the renderer is ready is safe — ExoPlayer starts
                     // playback on its own once preparation completes.
-                    if (wasPlayingBeforeError) {
+                    if (!tvBuild && wasPlayingBeforeError) {
                         if (hasAudioFocus && playerInitialized.value) {
                             if (castConnectionHandler?.isCasting?.value != true) {
                                 player.play()
@@ -3439,6 +3485,7 @@ class MusicService :
                     handleFinalFailure()
                 }
             } catch (e: Exception) {
+                if (tvBuild && e is kotlinx.coroutines.CancellationException) throw e
                 Timber.tag(TAG).e(e, "Error during AudioTrack error recovery")
                 handleFinalFailure()
             }
@@ -4568,7 +4615,9 @@ class MusicService :
             player.addListener(sleepTimer)
             replacingTvSource = false
         }
-        if (wasCurrent && player.playbackState == Player.STATE_IDLE) player.prepare()
+        if (wasCurrent && player.playbackState == Player.STATE_IDLE && (!tvBuild || player.playWhenReady)) {
+            player.prepare()
+        }
     }
 
     private var isVideoMode = false
