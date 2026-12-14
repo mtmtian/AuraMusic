@@ -193,19 +193,14 @@ object YTPlayerUtils {
         connectivityManager: ConnectivityManager,
         poTokenProvider: PoTokenProvider?,
     ): Result<PlaybackData> = runCatching {
-        Timber.tag(logTag).d("Fetching player response for videoId: $videoId, playlistId: $playlistId")
         // Device Google-account sign-in (added in 3.2.0) stores an OAuth token instead
         // of a cookie. Counting only cookies treated those users as guests here, which
         // skipped the authenticated clients and left them with no playable stream.
         val isLoggedIn = YouTube.isLoggedIn()
-        Timber.tag(logTag).d("Session authentication status: ${if (isLoggedIn) "Logged in" else "Not logged in"}")
 
         Timber.tag(logTag).d("Attempting to get player response using MAIN_CLIENT: ${MAIN_CLIENT.clientName}")
 
         val mainClientPoToken = poTokenProvider?.getPlayerPoToken(videoId)
-        if (mainClientPoToken != null) {
-            Timber.tag(logTag).d("Obtained PO token for MAIN_CLIENT (length=${mainClientPoToken.length})")
-        }
 
         val mainPlayerResponse =
             YouTube.player(videoId, playlistId, MAIN_CLIENT, poToken = mainClientPoToken).getOrNull()
@@ -244,7 +239,7 @@ object YTPlayerUtils {
             }
 
             val response = if (client == MAIN_CLIENT && mainPlayerResponse != null) {
-                mainPlayerResponse
+                usableMainResponse ?: continue
             } else {
                 // Guest clients must never carry the user's session, otherwise a
                 // logged-in request to a cookie-free fallback still bot-checks.
@@ -269,7 +264,7 @@ object YTPlayerUtils {
                     candidate
                 }
             }
-            fallbackFailure = response.playabilityStatus.reason
+            if (!tvPlayback) fallbackFailure = response.playabilityStatus.reason
             val metadata = if (tvPlayback) usableMainResponse ?: response else mainPlayerResponse
 
             buildPlaybackData(
