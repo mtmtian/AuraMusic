@@ -66,6 +66,16 @@ class TvPlaybackRequestFailureTest {
     }
 
     @Test
+    fun cancellationReturnedAsAFailedRequestAlsoEndsResolution() {
+        try {
+            resolve { Result.failure(CancellationException("synthetic cancellation")) }
+            fail("cancellation became a playback result")
+        } catch (e: CancellationException) {
+            assertEquals(listOf(WEB_REMIX), requests)
+        }
+    }
+
+    @Test
     fun errorFromTheRetriedMainRequestStopsLikeAFirstMainError() {
         var mainRequests = 0
         val failure = resolve { client ->

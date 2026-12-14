@@ -241,6 +241,7 @@ object YTPlayerUtils {
             val result = player(client, poToken, client == MAIN_CLIENT)
             if (!tvPlayback) return result.getOrNull()
             return result.getOrElse { failure ->
+                if (failure is CancellationException) throw failure
                 if (failure is YouTubePlayerHttpStatusException) {
                     val reason = tvPlaybackFailureForHttpStatus(failure.statusCode)
                         ?: TvPlaybackFailureReason.UNKNOWN_STATUS
