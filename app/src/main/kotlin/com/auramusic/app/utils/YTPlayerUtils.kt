@@ -11,7 +11,6 @@ import androidx.media3.common.PlaybackException
 import com.auramusic.innertube.NewPipeExtractor
 import com.auramusic.innertube.PoTokenProvider
 import com.auramusic.innertube.YouTube
-import com.auramusic.innertube.YouTubePlayerHttpStatusException
 import com.auramusic.innertube.models.YouTubeClient
 import com.auramusic.innertube.models.YouTubeClient.Companion.ANDROID
 import com.auramusic.innertube.models.YouTubeClient.Companion.ANDROID_NO_SDK
@@ -22,7 +21,6 @@ import com.auramusic.innertube.models.YouTubeClient.Companion.VISIONOS
 import com.auramusic.innertube.models.YouTubeClient.Companion.WEB_REMIX
 import com.auramusic.innertube.models.response.PlayerResponse
 import com.auramusic.app.constants.AudioQuality
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.withTimeout
 import okhttp3.OkHttpClient
@@ -40,9 +38,6 @@ internal enum class TvPlaybackFailureReason {
     UNPLAYABLE,
     AGE_CHECK_REQUIRED,
     CONTENT_CHECK_REQUIRED,
-    HTTP_UNAUTHORIZED,
-    HTTP_REJECTED,
-    RATE_LIMITED,
     INVALID_RESPONSE,
     EMPTY_STATUS,
     UNKNOWN_STATUS,
@@ -64,13 +59,6 @@ internal enum class TvPlaybackErrorRoute {
     NORMAL,
     STOP_CURRENT,
     IGNORE,
-}
-
-internal fun tvPlaybackFailureForHttpStatus(statusCode: Int?): TvPlaybackFailureReason? = when (statusCode) {
-    401 -> TvPlaybackFailureReason.HTTP_UNAUTHORIZED
-    403, 451 -> TvPlaybackFailureReason.HTTP_REJECTED
-    429 -> TvPlaybackFailureReason.RATE_LIMITED
-    else -> null
 }
 
 internal fun decideTvPlaybackResponse(
@@ -205,38 +193,24 @@ object YTPlayerUtils {
         connectivityManager: ConnectivityManager,
         poTokenProvider: PoTokenProvider?,
     ): Result<PlaybackData> = runCatching {
-        if (tvPlayback && videoId.isBlank()) {
-            throw TvPlaybackFailureException(videoId, TvPlaybackFailureReason.INVALID_RESPONSE)
-        }
+        Timber.tag(logTag).d("Fetching player response for videoId: $videoId, playlistId: $playlistId")
         // Device Google-account sign-in (added in 3.2.0) stores an OAuth token instead
         // of a cookie. Counting only cookies treated those users as guests here, which
         // skipped the authenticated clients and left them with no playable stream.
         val isLoggedIn = YouTube.isLoggedIn()
+        Timber.tag(logTag).d("Session authentication status: ${if (isLoggedIn) "Logged in" else "Not logged in"}")
 
         Timber.tag(logTag).d("Attempting to get player response using MAIN_CLIENT: ${MAIN_CLIENT.clientName}")
 
         val mainClientPoToken = poTokenProvider?.getPlayerPoToken(videoId)
-
-        suspend fun fetch(client: YouTubeClient, poToken: String?): PlayerResponse? {
-            val primary = client == MAIN_CLIENT
-            val result = YouTube.player(
-                videoId, playlistId, client,
-                poToken = poToken,
-                setLogin = primary,
-                tvPlayback = tvPlayback,
-            )
-            if (!tvPlayback) return result.getOrNull()
-            return result.getOrElse { failure ->
-                if (failure is YouTubePlayerHttpStatusException) {
-                    val reason = tvPlaybackFailureForHttpStatus(failure.statusCode)
-                        ?: TvPlaybackFailureReason.UNKNOWN_STATUS
-                    throw TvPlaybackFailureException(videoId, reason)
-                }
-                return null
-            }
+        if (mainClientPoToken != null) {
+            Timber.tag(logTag).d("Obtained PO token for MAIN_CLIENT (length=${mainClientPoToken.length})")
         }
-        val initial = fetch(MAIN_CLIENT, mainClientPoToken)
-        val mainPlayerResponse = if (tvPlayback) initial?.approvedForTv(videoId, primary = true) else initial
+
+        val mainPlayerResponse =
+            YouTube.player(videoId, playlistId, MAIN_CLIENT, poToken = mainClientPoToken).getOrNull()
+        val usableMainResponse =
+            if (tvPlayback) mainPlayerResponse?.approvedForTv(videoId, primary = true) else mainPlayerResponse
 
         // Order in which clients are used to build a usable stream URL.
         //
@@ -269,16 +243,34 @@ object YTPlayerUtils {
                 continue
             }
 
-            val response = if (client == MAIN_CLIENT && initial != null) {
-                mainPlayerResponse ?: continue
+            val response = if (client == MAIN_CLIENT && mainPlayerResponse != null) {
+                mainPlayerResponse
             } else {
-                // Guest clients must not receive the web session token.
-                val candidate = fetch(client, if (client.useWebPoTokens) mainClientPoToken else null) ?: continue
-                if (tvPlayback) candidate.approvedForTv(videoId, primary = client == MAIN_CLIENT) ?: continue
-                else candidate
+                // Guest clients must never carry the user's session, otherwise a
+                // logged-in request to a cookie-free fallback still bot-checks.
+                // Web-family clients additionally need the session-bound PO token
+                // inside serviceIntegrityDimensions; guests must NOT receive it.
+                val clientPoToken = if (client.useWebPoTokens) mainClientPoToken else null
+                val candidate = YouTube.player(
+                    videoId,
+                    playlistId,
+                    client,
+                    poToken = clientPoToken,
+                    setLogin = client == MAIN_CLIENT,
+                )
+                    .getOrNull()
+                    ?: run {
+                        Timber.tag(logTag).d("Skipping client ${client.clientName} - player response failed")
+                        continue
+                    }
+                if (tvPlayback) {
+                    candidate.approvedForTv(videoId, primary = client == MAIN_CLIENT) ?: continue
+                } else {
+                    candidate
+                }
             }
-            if (!tvPlayback) fallbackFailure = response.playabilityStatus.reason
-            val metadata = if (tvPlayback) mainPlayerResponse ?: response else mainPlayerResponse
+            fallbackFailure = response.playabilityStatus.reason
+            val metadata = if (tvPlayback) usableMainResponse ?: response else mainPlayerResponse
 
             buildPlaybackData(
                 videoId = videoId,
@@ -294,16 +286,14 @@ object YTPlayerUtils {
             )?.let { return@runCatching it }
         }
 
-        if (tvPlayback && initial?.playabilityStatus?.status == "ERROR") {
+        if (tvPlayback && mainPlayerResponse?.playabilityStatus?.status == "ERROR") {
             throw TvPlaybackFailureException(videoId, TvPlaybackFailureReason.GENERAL_ERROR)
         }
         val errorReason = fallbackFailure ?: mainPlayerResponse?.playabilityStatus?.reason
-        if (!tvPlayback && mainPlayerResponse?.playabilityStatus?.status != "OK" && errorReason != null) {
+        if (mainPlayerResponse?.playabilityStatus?.status != "OK" && errorReason != null) {
             throw PlaybackException(errorReason, null, PlaybackException.ERROR_CODE_REMOTE_ERROR)
         }
         throw Exception("Could not find stream url")
-    }.onFailure {
-        if (tvPlayback && it is CancellationException) throw it
     }
 
     private suspend fun buildPlaybackData(
