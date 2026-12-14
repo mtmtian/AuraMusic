@@ -137,6 +137,16 @@ class TvPlaybackFailurePolicyTest {
     }
 
     @Test
+    fun rejectedAndRateLimitedHttpStatusesAreClassifiedWithoutTreatingTransportErrorsAsDenials() {
+        assertEquals(TvPlaybackFailureReason.HTTP_UNAUTHORIZED, tvPlaybackFailureForHttpStatus(401))
+        assertEquals(TvPlaybackFailureReason.HTTP_REJECTED, tvPlaybackFailureForHttpStatus(403))
+        assertEquals(TvPlaybackFailureReason.HTTP_REJECTED, tvPlaybackFailureForHttpStatus(451))
+        assertEquals(TvPlaybackFailureReason.RATE_LIMITED, tvPlaybackFailureForHttpStatus(429))
+        assertEquals(null, tvPlaybackFailureForHttpStatus(500))
+        assertEquals(null, tvPlaybackFailureForHttpStatus(null))
+    }
+
+    @Test
     fun wrappedFailureStopsOnlyTheCurrentTvItem() {
         val failure = IOException(
             "loader wrapper",
