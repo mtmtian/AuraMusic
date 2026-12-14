@@ -1,0 +1,165 @@
+package com.auramusic.app.utils
+
+import java.io.IOException
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+class TvPlaybackFailurePolicyTest {
+    @Test
+    fun primaryGenericErrorAllowsTryingTheNextSource() {
+        assertEquals(
+            TvPlaybackResponseDecision.TryNext,
+            decideTvPlaybackResponse(
+                requestedVideoId = "requested",
+                status = "ERROR",
+                responseVideoId = null,
+                isPrimary = true,
+            ),
+        )
+    }
+
+    @Test
+    fun secondaryGenericErrorAllowsTryingTheNextSource() {
+        assertEquals(
+            TvPlaybackResponseDecision.TryNext,
+            decideTvPlaybackResponse(
+                requestedVideoId = "requested",
+                status = "ERROR",
+                responseVideoId = "requested",
+                isPrimary = false,
+            ),
+        )
+    }
+
+    @Test
+    fun onlyAnOkResponseForTheRequestedVideoCanBeUsed() {
+        assertEquals(
+            TvPlaybackResponseDecision.Stop(TvPlaybackFailureReason.INVALID_RESPONSE),
+            decideTvPlaybackResponse("", "ERROR", null, isPrimary = true),
+        )
+        assertEquals(
+            TvPlaybackResponseDecision.Use,
+            decideTvPlaybackResponse("requested", "OK", "requested", isPrimary = true),
+        )
+        assertEquals(
+            TvPlaybackResponseDecision.Use,
+            decideTvPlaybackResponse("requested", "OK", "requested", isPrimary = false),
+        )
+        assertEquals(
+            TvPlaybackResponseDecision.Stop(TvPlaybackFailureReason.INVALID_RESPONSE),
+            decideTvPlaybackResponse("requested", "OK", null, isPrimary = true),
+        )
+        assertEquals(
+            TvPlaybackResponseDecision.Stop(TvPlaybackFailureReason.INVALID_RESPONSE),
+            decideTvPlaybackResponse("requested", "OK", "other", isPrimary = true),
+        )
+        assertEquals(
+            TvPlaybackResponseDecision.TryNext,
+            decideTvPlaybackResponse("requested", "OK", null, isPrimary = false),
+        )
+        assertEquals(
+            TvPlaybackResponseDecision.TryNext,
+            decideTvPlaybackResponse("requested", "OK", "other", isPrimary = false),
+        )
+    }
+
+    @Test
+    fun aNonOkResponseForAnotherVideoStopsBeforeFallback() {
+        assertEquals(
+            TvPlaybackResponseDecision.Stop(TvPlaybackFailureReason.INVALID_RESPONSE),
+            decideTvPlaybackResponse("requested", "ERROR", "other", isPrimary = true),
+        )
+        assertEquals(
+            TvPlaybackResponseDecision.Stop(TvPlaybackFailureReason.INVALID_RESPONSE),
+            decideTvPlaybackResponse("requested", "UNPLAYABLE", "other", isPrimary = false),
+        )
+    }
+
+    @Test
+    fun knownPlayabilityDenialsKeepDistinctAnonymousReasons() {
+        val expected = mapOf(
+            "LOGIN_REQUIRED" to TvPlaybackFailureReason.LOGIN_REQUIRED,
+            "UNPLAYABLE" to TvPlaybackFailureReason.UNPLAYABLE,
+            "AGE_CHECK_REQUIRED" to TvPlaybackFailureReason.AGE_CHECK_REQUIRED,
+            "CONTENT_CHECK_REQUIRED" to TvPlaybackFailureReason.CONTENT_CHECK_REQUIRED,
+        )
+
+        for ((status, reason) in expected) {
+            assertEquals(
+                TvPlaybackResponseDecision.Stop(reason),
+                decideTvPlaybackResponse("requested", status, "requested", isPrimary = true),
+            )
+            assertEquals(
+                TvPlaybackResponseDecision.Stop(reason),
+                decideTvPlaybackResponse("requested", status, "requested", isPrimary = false),
+            )
+        }
+    }
+
+    @Test
+    fun blankAndUnknownStatusesStopWithSeparateAnonymousFailures() {
+        assertEquals(
+            TvPlaybackResponseDecision.Stop(TvPlaybackFailureReason.EMPTY_STATUS),
+            decideTvPlaybackResponse("requested", " ", "requested", isPrimary = true),
+        )
+        assertEquals(
+            TvPlaybackResponseDecision.Stop(TvPlaybackFailureReason.UNKNOWN_STATUS),
+            decideTvPlaybackResponse("requested", "SOMETHING_NEW", "requested", isPrimary = false),
+        )
+        assertEquals(
+            TvPlaybackResponseDecision.Stop(TvPlaybackFailureReason.EMPTY_STATUS),
+            decideTvPlaybackResponse("requested", null, "requested", isPrimary = false),
+        )
+    }
+
+    @Test
+    fun exhaustedGenericErrorsExposeOnlyTheAnonymousClassification() {
+        val failure = TvPlaybackFailureException("requested", TvPlaybackFailureReason.GENERAL_ERROR)
+
+        assertEquals("GENERAL_ERROR", failure.message)
+        assertEquals(null, failure.cause)
+    }
+
+    @Test
+    fun rejectedAndRateLimitedHttpStatusesAreClassifiedWithoutTreatingTransportErrorsAsDenials() {
+        assertEquals(TvPlaybackFailureReason.HTTP_UNAUTHORIZED, tvPlaybackFailureForHttpStatus(401))
+        assertEquals(TvPlaybackFailureReason.HTTP_REJECTED, tvPlaybackFailureForHttpStatus(403))
+        assertEquals(TvPlaybackFailureReason.HTTP_REJECTED, tvPlaybackFailureForHttpStatus(451))
+        assertEquals(TvPlaybackFailureReason.RATE_LIMITED, tvPlaybackFailureForHttpStatus(429))
+        assertEquals(null, tvPlaybackFailureForHttpStatus(500))
+        assertEquals(null, tvPlaybackFailureForHttpStatus(null))
+    }
+
+    @Test
+    fun wrappedFailureStopsOnlyTheCurrentTvItem() {
+        val failure = IOException(
+            "loader wrapper",
+            IOException("media wrapper", TvPlaybackFailureException("current", TvPlaybackFailureReason.LOGIN_REQUIRED)),
+        )
+
+        assertEquals(
+            TvPlaybackErrorRoute.STOP_CURRENT,
+            tvPlaybackErrorRoute(failure, currentMediaId = "current", isTv = true),
+        )
+        assertEquals(
+            TvPlaybackErrorRoute.IGNORE,
+            tvPlaybackErrorRoute(failure, currentMediaId = "next", isTv = true),
+        )
+        assertEquals(
+            TvPlaybackErrorRoute.NORMAL,
+            tvPlaybackErrorRoute(failure, currentMediaId = "current", isTv = false),
+        )
+    }
+
+    @Test
+    fun ordinaryPlaybackErrorsKeepTheirExistingRouting() {
+        assertEquals(
+            TvPlaybackErrorRoute.NORMAL,
+            tvPlaybackErrorRoute(
+                IOException("ordinary network error"),
+                currentMediaId = "current",
+                isTv = true,
+            ),
+        )
+    }
+}
