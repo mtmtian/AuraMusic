@@ -105,6 +105,15 @@ internal fun decideTvPlaybackResponse(
     }
 }
 
+internal fun PlayerResponse.approvedForTv(videoId: String, primary: Boolean): PlayerResponse? {
+    val decision = decideTvPlaybackResponse(videoId, playabilityStatus.status, videoDetails?.videoId, primary)
+    return when (decision) {
+        TvPlaybackResponseDecision.Use -> this
+        TvPlaybackResponseDecision.TryNext -> null
+        is TvPlaybackResponseDecision.Stop -> throw TvPlaybackFailureException(videoId, decision.reason)
+    }
+}
+
 internal fun tvPlaybackErrorRoute(
     error: Throwable,
     currentMediaId: String?,
@@ -129,6 +138,7 @@ internal fun tvPlaybackErrorRoute(
 
 object YTPlayerUtils {
     private const val logTag = "YTPlayerUtils"
+    private val tvPlayback = com.auramusic.app.BuildConfig.FLAVOR_ui == "tv"
 
     /**
      * Hard deadline for resolving a playable stream URL (PO token + player
@@ -195,7 +205,6 @@ object YTPlayerUtils {
         connectivityManager: ConnectivityManager,
         poTokenProvider: PoTokenProvider?,
     ): Result<PlaybackData> = runCatching {
-        val tvPlayback = com.auramusic.app.BuildConfig.FLAVOR_ui == "tv"
         if (tvPlayback && videoId.isBlank()) {
             throw TvPlaybackFailureException(videoId, TvPlaybackFailureReason.INVALID_RESPONSE)
         }
@@ -208,7 +217,6 @@ object YTPlayerUtils {
 
         val mainClientPoToken = poTokenProvider?.getPlayerPoToken(videoId)
 
-        var primaryReturnedError = false
         suspend fun fetch(client: YouTubeClient, poToken: String?): PlayerResponse? {
             val primary = client == MAIN_CLIENT
             val result = YouTube.player(
@@ -218,7 +226,7 @@ object YTPlayerUtils {
                 tvPlayback = tvPlayback,
             )
             if (!tvPlayback) return result.getOrNull()
-            val response = result.getOrElse { failure ->
+            return result.getOrElse { failure ->
                 if (failure is YouTubePlayerHttpStatusException) {
                     val reason = tvPlaybackFailureForHttpStatus(failure.statusCode)
                         ?: TvPlaybackFailureReason.UNKNOWN_STATUS
@@ -226,19 +234,9 @@ object YTPlayerUtils {
                 }
                 return null
             }
-            val decision = decideTvPlaybackResponse(
-                videoId, response.playabilityStatus.status, response.videoDetails?.videoId, primary,
-            )
-            return when (decision) {
-                TvPlaybackResponseDecision.Use -> response
-                TvPlaybackResponseDecision.TryNext -> {
-                    if (primary) primaryReturnedError = true
-                    null
-                }
-                is TvPlaybackResponseDecision.Stop -> throw TvPlaybackFailureException(videoId, decision.reason)
-            }
         }
-        val mainPlayerResponse = fetch(MAIN_CLIENT, mainClientPoToken)
+        val initial = fetch(MAIN_CLIENT, mainClientPoToken)
+        val mainPlayerResponse = if (tvPlayback) initial?.approvedForTv(videoId, primary = true) else initial
 
         // Order in which clients are used to build a usable stream URL.
         //
@@ -271,11 +269,13 @@ object YTPlayerUtils {
                 continue
             }
 
-            val response = if (client == MAIN_CLIENT && (tvPlayback || mainPlayerResponse != null)) {
+            val response = if (client == MAIN_CLIENT && initial != null) {
                 mainPlayerResponse ?: continue
             } else {
                 // Guest clients must not receive the web session token.
-                fetch(client, if (client.useWebPoTokens) mainClientPoToken else null) ?: continue
+                val candidate = fetch(client, if (client.useWebPoTokens) mainClientPoToken else null) ?: continue
+                if (tvPlayback) candidate.approvedForTv(videoId, primary = client == MAIN_CLIENT) ?: continue
+                else candidate
             }
             if (!tvPlayback) fallbackFailure = response.playabilityStatus.reason
             val metadata = if (tvPlayback) mainPlayerResponse ?: response else mainPlayerResponse
@@ -294,14 +294,16 @@ object YTPlayerUtils {
             )?.let { return@runCatching it }
         }
 
-        if (primaryReturnedError) throw TvPlaybackFailureException(videoId, TvPlaybackFailureReason.GENERAL_ERROR)
+        if (tvPlayback && initial?.playabilityStatus?.status == "ERROR") {
+            throw TvPlaybackFailureException(videoId, TvPlaybackFailureReason.GENERAL_ERROR)
+        }
         val errorReason = fallbackFailure ?: mainPlayerResponse?.playabilityStatus?.reason
         if (!tvPlayback && mainPlayerResponse?.playabilityStatus?.status != "OK" && errorReason != null) {
             throw PlaybackException(errorReason, null, PlaybackException.ERROR_CODE_REMOTE_ERROR)
         }
         throw Exception("Could not find stream url")
     }.onFailure {
-        if (com.auramusic.app.BuildConfig.FLAVOR_ui == "tv" && it is CancellationException) throw it
+        if (tvPlayback && it is CancellationException) throw it
     }
 
     private suspend fun buildPlaybackData(

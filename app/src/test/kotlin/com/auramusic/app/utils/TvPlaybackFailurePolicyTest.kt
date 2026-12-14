@@ -1,10 +1,26 @@
 package com.auramusic.app.utils
 
+import com.auramusic.innertube.models.ResponseContext
+import com.auramusic.innertube.models.response.PlayerResponse
 import java.io.IOException
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class TvPlaybackFailurePolicyTest {
+    @Test
+    fun genericErrorSkipsTheResponseButSecondaryDenialStopsTheCurrentItem() {
+        val response = PlayerResponse(
+            ResponseContext(null, null),
+            PlayerResponse.PlayabilityStatus("ERROR", "discard me"),
+            null, null, null, null, null,
+        )
+        assertEquals(null, response.approvedForTv("current", primary = true))
+        val refused = response.copy(playabilityStatus = PlayerResponse.PlayabilityStatus("LOGIN_REQUIRED", "discard me"))
+        val failure = runCatching { refused.approvedForTv("current", primary = false) }.exceptionOrNull()
+        assertEquals("LOGIN_REQUIRED", failure?.message)
+        assertEquals(TvPlaybackErrorRoute.STOP_CURRENT, tvPlaybackErrorRoute(IOException(failure), "current", true))
+    }
+
     @Test
     fun primaryGenericErrorAllowsTryingTheNextSource() {
         assertEquals(
