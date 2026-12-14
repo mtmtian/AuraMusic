@@ -173,7 +173,20 @@ object YTPlayerUtils {
         poTokenProvider: PoTokenProvider? = null,
     ): Result<PlaybackData> = try {
         withTimeout(STREAM_RESOLUTION_TIMEOUT_MS) {
-            resolvePlaybackData(videoId, playlistId, audioQuality, connectivityManager, poTokenProvider)
+            resolvePlaybackData(videoId, playlistId, poTokenProvider) { response, metadata, client ->
+                buildPlaybackData(
+                    videoId = videoId,
+                    response = response,
+                    audioQuality = audioQuality,
+                    connectivityManager = connectivityManager,
+                    poTokenProvider = poTokenProvider,
+                    audioConfig = metadata?.playerConfig?.audioConfig,
+                    videoDetails = metadata?.videoDetails,
+                    playbackTracking = metadata?.playbackTracking,
+                    clientName = client.clientName,
+                    client = client,
+                )
+            }
         }
     } catch (e: TimeoutCancellationException) {
         Timber.tag(logTag).w("Stream resolution timed out after ${STREAM_RESOLUTION_TIMEOUT_MS}ms for $videoId")
@@ -186,12 +199,17 @@ object YTPlayerUtils {
         )
     }
 
-    private suspend fun resolvePlaybackData(
+    /**
+     * [player] requests one client's response and [build] turns an approved response into a
+     * stream. They are parameters so the TV decisions can be tested with synthetic responses.
+     */
+    internal suspend fun resolvePlaybackData(
         videoId: String,
         playlistId: String?,
-        audioQuality: AudioQuality,
-        connectivityManager: ConnectivityManager,
         poTokenProvider: PoTokenProvider?,
+        player: suspend (client: YouTubeClient, poToken: String?, setLogin: Boolean) -> Result<PlayerResponse> =
+            { client, poToken, setLogin -> YouTube.player(videoId, playlistId, client, poToken = poToken, setLogin = setLogin) },
+        build: suspend (response: PlayerResponse, metadata: PlayerResponse?, client: YouTubeClient) -> PlaybackData?,
     ): Result<PlaybackData> = runCatching {
         // Device Google-account sign-in (added in 3.2.0) stores an OAuth token instead
         // of a cookie. Counting only cookies treated those users as guests here, which
@@ -203,7 +221,7 @@ object YTPlayerUtils {
         val mainClientPoToken = poTokenProvider?.getPlayerPoToken(videoId)
 
         val mainPlayerResponse =
-            YouTube.player(videoId, playlistId, MAIN_CLIENT, poToken = mainClientPoToken).getOrNull()
+            player(MAIN_CLIENT, mainClientPoToken, true).getOrNull()
         val usableMainResponse =
             if (tvPlayback) mainPlayerResponse?.approvedForTv(videoId, primary = true) else mainPlayerResponse
 
@@ -246,13 +264,7 @@ object YTPlayerUtils {
                 // Web-family clients additionally need the session-bound PO token
                 // inside serviceIntegrityDimensions; guests must NOT receive it.
                 val clientPoToken = if (client.useWebPoTokens) mainClientPoToken else null
-                val candidate = YouTube.player(
-                    videoId,
-                    playlistId,
-                    client,
-                    poToken = clientPoToken,
-                    setLogin = client == MAIN_CLIENT,
-                )
+                val candidate = player(client, clientPoToken, client == MAIN_CLIENT)
                     .getOrNull()
                     ?: run {
                         Timber.tag(logTag).d("Skipping client ${client.clientName} - player response failed")
@@ -267,18 +279,7 @@ object YTPlayerUtils {
             if (!tvPlayback) fallbackFailure = response.playabilityStatus.reason
             val metadata = if (tvPlayback) usableMainResponse ?: response else mainPlayerResponse
 
-            buildPlaybackData(
-                videoId = videoId,
-                response = response,
-                audioQuality = audioQuality,
-                connectivityManager = connectivityManager,
-                poTokenProvider = poTokenProvider,
-                audioConfig = metadata?.playerConfig?.audioConfig,
-                videoDetails = metadata?.videoDetails,
-                playbackTracking = metadata?.playbackTracking,
-                clientName = client.clientName,
-                client = client,
-            )?.let { return@runCatching it }
+            build(response, metadata, client)?.let { return@runCatching it }
         }
 
         if (tvPlayback && mainPlayerResponse?.playabilityStatus?.status == "ERROR") {
