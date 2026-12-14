@@ -57,8 +57,10 @@ class TvPlaybackReasonPrivacyTest {
         val failure = resolve(
             player = { client, _, _ ->
                 when {
-                    client == WEB_REMIX && ++mainRequests == 1 ->
+                    client == WEB_REMIX -> {
+                        mainRequests++
                         Result.failure(IOException("synthetic transport failure"))
+                    }
                     client == VISIONOS -> Result.success(response("OK", BACKUP_REASON))
                     else -> Result.success(response("ERROR", null))
                 }

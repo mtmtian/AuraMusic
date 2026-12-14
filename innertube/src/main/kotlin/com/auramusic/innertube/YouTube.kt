@@ -85,7 +85,9 @@ import com.auramusic.innertube.pages.SearchSummary
 import com.auramusic.innertube.pages.SearchSummaryPage
 import com.auramusic.innertube.YouTubeConstants
 import io.ktor.client.call.body
+import io.ktor.client.plugins.ResponseException
 import io.ktor.client.statement.bodyAsText
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -100,6 +102,24 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 import java.net.Proxy
 import kotlin.random.Random
+
+/** Why YouTube refused a player request outright. On TV the current item stops instead of trying other sources. */
+enum class YouTubePlayerRejection {
+    UNAUTHORIZED,
+    REJECTED,
+    RATE_LIMITED;
+
+    companion object {
+        fun forHttpStatus(statusCode: Int): YouTubePlayerRejection? = when (statusCode) {
+            401 -> UNAUTHORIZED
+            403, 451 -> REJECTED
+            429 -> RATE_LIMITED
+            else -> null
+        }
+    }
+}
+
+class YouTubePlayerHttpStatusException(val rejection: YouTubePlayerRejection) : Exception("YouTube player request rejected")
 
 /**
  * Parse useful data with [InnerTube] sending requests.
@@ -1243,17 +1263,33 @@ object YouTube {
         signatureTimestamp: Int? = null,
         poToken: String? = null,
         setLogin: Boolean = true,
+        tvPlayback: Boolean = false,
     ): Result<PlayerResponse> = runCatching {
+        suspend fun request(source: YouTubeClient): PlayerResponse = try {
+            innerTube.player(source, videoId, playlistId, signatureTimestamp, poToken, setLogin).body()
+        } catch (e: ResponseException) {
+            val rejection = YouTubePlayerRejection.forHttpStatus(e.response.status.value)
+            if (tvPlayback && rejection != null) throw YouTubePlayerHttpStatusException(rejection)
+            throw e
+        }
+
         try {
-            innerTube.player(client, videoId, playlistId, signatureTimestamp, poToken, setLogin).body<PlayerResponse>()
+            request(client)
         } catch (e: Exception) {
+            if (tvPlayback && (e is CancellationException || e is YouTubePlayerHttpStatusException)) throw e
             if (client.loginRequired || client.loginSupported) {
-                timber.log.Timber.w("player: WEB client failed with LOGIN_REQUIRED, falling back to ANDROID")
-                innerTube.player(MOBILE, videoId, playlistId, signatureTimestamp, poToken, setLogin).body<PlayerResponse>()
+                if (tvPlayback) {
+                    timber.log.Timber.w("TV player request failed; trying MOBILE fallback")
+                } else {
+                    timber.log.Timber.w("player: WEB client failed with LOGIN_REQUIRED, falling back to ANDROID")
+                }
+                request(MOBILE)
             } else {
                 throw e
             }
         }
+    }.onFailure {
+        if (tvPlayback && it is CancellationException) throw it
     }
 
     suspend fun registerPlayback(playlistId: String? = null, playbackTracking: String) = runCatching {
