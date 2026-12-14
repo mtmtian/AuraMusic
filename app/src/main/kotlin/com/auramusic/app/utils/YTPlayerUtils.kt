@@ -33,8 +33,100 @@ internal fun shouldUseSlowUrlFallback(
     signatureCipher: String?,
 ): Boolean = clientName != mainClientName || !signatureCipher.isNullOrBlank()
 
+internal enum class TvPlaybackFailureReason {
+    LOGIN_REQUIRED,
+    UNPLAYABLE,
+    AGE_CHECK_REQUIRED,
+    CONTENT_CHECK_REQUIRED,
+    INVALID_RESPONSE,
+    EMPTY_STATUS,
+    UNKNOWN_STATUS,
+    GENERAL_ERROR,
+}
+
+internal sealed interface TvPlaybackResponseDecision {
+    data object Use : TvPlaybackResponseDecision
+    data object TryNext : TvPlaybackResponseDecision
+    data class Stop(val reason: TvPlaybackFailureReason) : TvPlaybackResponseDecision
+}
+
+internal class TvPlaybackFailureException(
+    val videoId: String,
+    val reason: TvPlaybackFailureReason,
+) : Exception(reason.name)
+
+internal enum class TvPlaybackErrorRoute {
+    NORMAL,
+    STOP_CURRENT,
+    IGNORE,
+}
+
+internal fun decideTvPlaybackResponse(
+    requestedVideoId: String,
+    status: String?,
+    responseVideoId: String?,
+    isPrimary: Boolean,
+): TvPlaybackResponseDecision {
+    if (requestedVideoId.isBlank()) {
+        return TvPlaybackResponseDecision.Stop(TvPlaybackFailureReason.INVALID_RESPONSE)
+    }
+    if (status == "OK") return when {
+        responseVideoId == requestedVideoId -> TvPlaybackResponseDecision.Use
+        isPrimary -> TvPlaybackResponseDecision.Stop(TvPlaybackFailureReason.INVALID_RESPONSE)
+        else -> TvPlaybackResponseDecision.TryNext
+    }
+    if (!responseVideoId.isNullOrBlank() && responseVideoId != requestedVideoId) {
+        return TvPlaybackResponseDecision.Stop(TvPlaybackFailureReason.INVALID_RESPONSE)
+    }
+    return when (status) {
+        "ERROR" -> TvPlaybackResponseDecision.TryNext
+        "LOGIN_REQUIRED" -> TvPlaybackResponseDecision.Stop(TvPlaybackFailureReason.LOGIN_REQUIRED)
+        "UNPLAYABLE" -> TvPlaybackResponseDecision.Stop(TvPlaybackFailureReason.UNPLAYABLE)
+        "AGE_CHECK_REQUIRED" -> TvPlaybackResponseDecision.Stop(TvPlaybackFailureReason.AGE_CHECK_REQUIRED)
+        "CONTENT_CHECK_REQUIRED" -> TvPlaybackResponseDecision.Stop(TvPlaybackFailureReason.CONTENT_CHECK_REQUIRED)
+        null -> TvPlaybackResponseDecision.Stop(TvPlaybackFailureReason.EMPTY_STATUS)
+        else -> if (status.isBlank()) {
+            TvPlaybackResponseDecision.Stop(TvPlaybackFailureReason.EMPTY_STATUS)
+        } else {
+            TvPlaybackResponseDecision.Stop(TvPlaybackFailureReason.UNKNOWN_STATUS)
+        }
+    }
+}
+
+internal fun PlayerResponse.approvedForTv(videoId: String, primary: Boolean): PlayerResponse? {
+    val decision = decideTvPlaybackResponse(videoId, playabilityStatus.status, videoDetails?.videoId, primary)
+    return when (decision) {
+        TvPlaybackResponseDecision.Use -> this
+        TvPlaybackResponseDecision.TryNext -> null
+        is TvPlaybackResponseDecision.Stop -> throw TvPlaybackFailureException(videoId, decision.reason)
+    }
+}
+
+internal fun tvPlaybackErrorRoute(
+    error: Throwable,
+    currentMediaId: String?,
+    isTv: Boolean,
+): TvPlaybackErrorRoute {
+    if (!isTv) return TvPlaybackErrorRoute.NORMAL
+
+    val visited = mutableSetOf<Throwable>()
+    var cause: Throwable? = error
+    while (cause != null && visited.add(cause)) {
+        if (cause is TvPlaybackFailureException) {
+            return if (cause.videoId == currentMediaId) {
+                TvPlaybackErrorRoute.STOP_CURRENT
+            } else {
+                TvPlaybackErrorRoute.IGNORE
+            }
+        }
+        cause = cause.cause
+    }
+    return TvPlaybackErrorRoute.NORMAL
+}
+
 object YTPlayerUtils {
     private const val logTag = "YTPlayerUtils"
+    private val tvPlayback = com.auramusic.app.BuildConfig.FLAVOR_ui == "tv"
 
     /**
      * Hard deadline for resolving a playable stream URL (PO token + player
@@ -64,7 +156,7 @@ object YTPlayerUtils {
     )
     /**
      * Custom player response intended to use for playback.
-     * Metadata like audioConfig and videoDetails are from [MAIN_CLIENT].
+     * TV uses the selected stream's metadata if the main response was unusable.
      * Format & stream can be from [MAIN_CLIENT] or [STREAM_FALLBACK_CLIENTS].
      *
      * The whole resolution chain (PO token minting + one /player request per
@@ -81,7 +173,20 @@ object YTPlayerUtils {
         poTokenProvider: PoTokenProvider? = null,
     ): Result<PlaybackData> = try {
         withTimeout(STREAM_RESOLUTION_TIMEOUT_MS) {
-            resolvePlaybackData(videoId, playlistId, audioQuality, connectivityManager, poTokenProvider)
+            resolvePlaybackData(videoId, playlistId, poTokenProvider) { response, metadata, client ->
+                buildPlaybackData(
+                    videoId = videoId,
+                    response = response,
+                    audioQuality = audioQuality,
+                    connectivityManager = connectivityManager,
+                    poTokenProvider = poTokenProvider,
+                    audioConfig = metadata?.playerConfig?.audioConfig,
+                    videoDetails = metadata?.videoDetails,
+                    playbackTracking = metadata?.playbackTracking,
+                    clientName = client.clientName,
+                    client = client,
+                )
+            }
         }
     } catch (e: TimeoutCancellationException) {
         Timber.tag(logTag).w("Stream resolution timed out after ${STREAM_RESOLUTION_TIMEOUT_MS}ms for $videoId")
@@ -94,32 +199,31 @@ object YTPlayerUtils {
         )
     }
 
-    private suspend fun resolvePlaybackData(
+    /**
+     * [player] requests one client's response and [build] turns an approved response into a
+     * stream. They are parameters so the TV decisions can be tested with synthetic responses.
+     */
+    internal suspend fun resolvePlaybackData(
         videoId: String,
         playlistId: String?,
-        audioQuality: AudioQuality,
-        connectivityManager: ConnectivityManager,
         poTokenProvider: PoTokenProvider?,
+        player: suspend (client: YouTubeClient, poToken: String?, setLogin: Boolean) -> Result<PlayerResponse> =
+            { client, poToken, setLogin -> YouTube.player(videoId, playlistId, client, poToken = poToken, setLogin = setLogin) },
+        build: suspend (response: PlayerResponse, metadata: PlayerResponse?, client: YouTubeClient) -> PlaybackData?,
     ): Result<PlaybackData> = runCatching {
-        Timber.tag(logTag).d("Fetching player response for videoId: $videoId, playlistId: $playlistId")
         // Device Google-account sign-in (added in 3.2.0) stores an OAuth token instead
         // of a cookie. Counting only cookies treated those users as guests here, which
         // skipped the authenticated clients and left them with no playable stream.
         val isLoggedIn = YouTube.isLoggedIn()
-        Timber.tag(logTag).d("Session authentication status: ${if (isLoggedIn) "Logged in" else "Not logged in"}")
 
         Timber.tag(logTag).d("Attempting to get player response using MAIN_CLIENT: ${MAIN_CLIENT.clientName}")
 
         val mainClientPoToken = poTokenProvider?.getPlayerPoToken(videoId)
-        if (mainClientPoToken != null) {
-            Timber.tag(logTag).d("Obtained PO token for MAIN_CLIENT (length=${mainClientPoToken.length})")
-        }
 
         val mainPlayerResponse =
-            YouTube.player(videoId, playlistId, MAIN_CLIENT, poToken = mainClientPoToken).getOrNull()
-        val audioConfig = mainPlayerResponse?.playerConfig?.audioConfig
-        val videoDetails = mainPlayerResponse?.videoDetails
-        val playbackTracking = mainPlayerResponse?.playbackTracking
+            player(MAIN_CLIENT, mainClientPoToken, true).getOrNull()
+        val usableMainResponse =
+            if (tvPlayback) mainPlayerResponse?.approvedForTv(videoId, primary = true) else mainPlayerResponse
 
         // Order in which clients are used to build a usable stream URL.
         //
@@ -127,8 +231,7 @@ object YTPlayerUtils {
         // increasingly bot-checked. ANDROID_VR 1.65 and IPADOS often serve URLs whose first
         // 512 KB downloads and every later range is 403, so they go last among guests; the
         // two-point probe in buildPlaybackData rejects those URLs. WEB_REMIX keeps its
-        // session PO token; plain ANDROID URLs are ciphered and need NewPipe. Metadata
-        // (loudness/history tracking) always comes from MAIN_CLIENT.
+        // session PO token; plain ANDROID URLs are ciphered and need NewPipe.
         val streamClients: Array<YouTubeClient> = arrayOf(
             VISIONOS,
             ANDROID_VR_NO_AUTH,
@@ -154,42 +257,34 @@ object YTPlayerUtils {
             }
 
             val response = if (client == MAIN_CLIENT && mainPlayerResponse != null) {
-                mainPlayerResponse
+                usableMainResponse ?: continue
             } else {
                 // Guest clients must never carry the user's session, otherwise a
                 // logged-in request to a cookie-free fallback still bot-checks.
                 // Web-family clients additionally need the session-bound PO token
                 // inside serviceIntegrityDimensions; guests must NOT receive it.
                 val clientPoToken = if (client.useWebPoTokens) mainClientPoToken else null
-                YouTube.player(
-                    videoId,
-                    playlistId,
-                    client,
-                    poToken = clientPoToken,
-                    setLogin = client == MAIN_CLIENT,
-                )
+                val candidate = player(client, clientPoToken, client == MAIN_CLIENT)
                     .getOrNull()
                     ?: run {
                         Timber.tag(logTag).d("Skipping client ${client.clientName} - player response failed")
                         continue
                     }
+                if (tvPlayback) {
+                    candidate.approvedForTv(videoId, primary = client == MAIN_CLIENT) ?: continue
+                } else {
+                    candidate
+                }
             }
-            fallbackFailure = response.playabilityStatus.reason
+            if (!tvPlayback) fallbackFailure = response.playabilityStatus.reason
+            val metadata = if (tvPlayback) usableMainResponse ?: response else mainPlayerResponse
 
-            buildPlaybackData(
-                videoId = videoId,
-                response = response,
-                audioQuality = audioQuality,
-                connectivityManager = connectivityManager,
-                poTokenProvider = poTokenProvider,
-                audioConfig = audioConfig,
-                videoDetails = videoDetails,
-                playbackTracking = playbackTracking,
-                clientName = client.clientName,
-                client = client,
-            )?.let { return@runCatching it }
+            build(response, metadata, client)?.let { return@runCatching it }
         }
 
+        if (tvPlayback && mainPlayerResponse?.playabilityStatus?.status == "ERROR") {
+            throw TvPlaybackFailureException(videoId, TvPlaybackFailureReason.GENERAL_ERROR)
+        }
         val errorReason = fallbackFailure ?: mainPlayerResponse?.playabilityStatus?.reason
         if (mainPlayerResponse?.playabilityStatus?.status != "OK" && errorReason != null) {
             throw PlaybackException(errorReason, null, PlaybackException.ERROR_CODE_REMOTE_ERROR)

@@ -108,6 +108,8 @@ import com.auramusic.app.constants.AudiobookPositionsKey
 import com.auramusic.app.constants.AudioQualityKey
 import com.auramusic.app.constants.AudioQuality
 import com.auramusic.app.utils.YTPlayerUtils
+import com.auramusic.app.utils.TvPlaybackErrorRoute
+import com.auramusic.app.utils.tvPlaybackErrorRoute
 import com.auramusic.app.sponsorblock.SponsorBlockManager
 import kotlinx.coroutines.flow.firstOrNull
 import okhttp3.OkHttpClient
@@ -3231,6 +3233,16 @@ class MusicService :
             // A source failure can be delivered after the listener changed tracks.
             val period = error.mediaPeriodId
             if (period != null && player.currentTimeline.getIndexOfPeriod(period.periodUid) != player.currentPeriodIndex) return
+        }
+
+        when (tvPlaybackErrorRoute(error, player.currentMediaItem?.mediaId, tvBuild)) {
+            TvPlaybackErrorRoute.STOP_CURRENT -> {
+                cancelTvRecovery()
+                player.pause()
+                return
+            }
+            TvPlaybackErrorRoute.IGNORE -> return
+            TvPlaybackErrorRoute.NORMAL -> Unit
         }
 
         currentTvVideo()?.let { attachment ->
