@@ -52,6 +52,7 @@ class TvPlaybackReasonPrivacyTest {
 
     @Test
     fun reasonOfAnApprovedBackupWithoutStreamStaysOutOfTheFailure() {
+        val builtClients = mutableListOf<YouTubeClient>()
         var mainRequests = 0
         val failure = resolve(
             player = { client, _, _ ->
@@ -64,10 +65,14 @@ class TvPlaybackReasonPrivacyTest {
                     else -> Result.success(response("ERROR", null))
                 }
             },
-            build = { _, _, _ -> null },
+            build = { _, _, client ->
+                builtClients += client
+                null
+            },
         )
 
         assertEquals(2, mainRequests)
+        assertEquals("the approved backup must reach the stream builder", listOf(VISIONOS), builtClients)
         // No usable main response and no reason kept: TV ends in the plain no-stream failure,
         // not a remote error built from the backup's reason.
         assertEquals("unexpected failure: $failure", Exception::class.java, failure.javaClass)
