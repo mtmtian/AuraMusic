@@ -253,6 +253,7 @@ object YTPlayerUtils {
         val mainPlayerResponse = fetch(MAIN_CLIENT, mainClientPoToken)
         val usableMainResponse =
             if (tvPlayback) mainPlayerResponse?.approvedForTv(videoId, primary = true) else mainPlayerResponse
+        var mainReturnedError = mainPlayerResponse?.playabilityStatus?.status == "ERROR"
 
         // Order in which clients are used to build a usable stream URL.
         //
@@ -298,6 +299,7 @@ object YTPlayerUtils {
                         Timber.tag(logTag).d("Skipping client ${client.clientName} - player response failed")
                         continue
                     }
+                if (client == MAIN_CLIENT && candidate.playabilityStatus.status == "ERROR") mainReturnedError = true
                 if (tvPlayback) {
                     candidate.approvedForTv(videoId, primary = client == MAIN_CLIENT) ?: continue
                 } else {
@@ -310,7 +312,7 @@ object YTPlayerUtils {
             build(response, metadata, client)?.let { return@runCatching it }
         }
 
-        if (tvPlayback && mainPlayerResponse?.playabilityStatus?.status == "ERROR") {
+        if (tvPlayback && mainReturnedError) {
             throw TvPlaybackFailureException(videoId, TvPlaybackFailureReason.GENERAL_ERROR)
         }
         val errorReason = fallbackFailure ?: mainPlayerResponse?.playabilityStatus?.reason
