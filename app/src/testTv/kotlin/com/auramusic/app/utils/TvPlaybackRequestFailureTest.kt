@@ -66,17 +66,40 @@ class TvPlaybackRequestFailureTest {
     }
 
     @Test
+    fun errorFromTheRetriedMainRequestStopsLikeAFirstMainError() {
+        var mainRequests = 0
+        val failure = resolve { client ->
+            if (client == WEB_REMIX && ++mainRequests == 1) Result.failure(IOException("synthetic transport failure"))
+            else Result.success(response("ERROR"))
+        }
+
+        assertEquals(2, mainRequests)
+        assertStopsCurrent(TvPlaybackFailureReason.GENERAL_ERROR, failure)
+    }
+
+    @Test
+    fun mainTransportFailuresWithoutAMainErrorKeepTheOrdinaryRecovery() {
+        val failure = resolve { client ->
+            if (client == WEB_REMIX) Result.failure(IOException("synthetic transport failure"))
+            else Result.success(response("ERROR"))
+        }
+
+        assertEquals(2, requests.count { it == WEB_REMIX })
+        assertEquals(TvPlaybackErrorRoute.NORMAL, tvPlaybackErrorRoute(IOException(failure), TRACK, isTv = true))
+    }
+
+    @Test
     fun blankVideoIdIsRejectedBeforeAnyRequest() {
         for (id in listOf("", " ")) {
             val failure = resolve(id) { Result.success(response("OK")) }
 
             assertTrue("requests were sent for a blank id: $requests", requests.isEmpty())
-            assertEquals(TvPlaybackFailureReason.INVALID_RESPONSE, (failure as TvPlaybackFailureException).reason)
+            assertEquals(TvPlaybackFailureReason.INVALID_RESPONSE, (failure as? TvPlaybackFailureException)?.reason)
         }
     }
 
     private fun assertStopsCurrent(reason: TvPlaybackFailureReason, failure: Throwable) {
-        assertEquals(reason, (failure as TvPlaybackFailureException).reason)
+        assertEquals(reason, (failure as? TvPlaybackFailureException)?.reason)
         assertEquals(TvPlaybackErrorRoute.STOP_CURRENT, tvPlaybackErrorRoute(IOException(failure), TRACK, isTv = true))
     }
 
