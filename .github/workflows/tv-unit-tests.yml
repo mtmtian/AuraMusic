@@ -1,0 +1,63 @@
+name: TV unit tests
+
+on:
+  pull_request:
+    branches: [tv/projector-redesign]
+    types: [opened, synchronize, reopened, edited]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tv-unit-tests-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  unit-tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      TEST_TASK: testFossTvArm64DebugUnitTest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+
+      - name: Setup Java
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+
+      - name: Run TV unit tests
+        run: ./gradlew ":app:$TEST_TASK" --no-daemon --no-configuration-cache --stacktrace
+
+      - name: Require executed tests
+        if: ${{ !cancelled() }}
+        shell: python3 {0}
+        run: |
+          import glob
+          import os
+          import sys
+          import xml.etree.ElementTree as ET
+
+          task = os.environ["TEST_TASK"]
+          reports = sorted(glob.glob(f"app/build/test-results/{task}/TEST-*.xml"))
+          totals = dict.fromkeys(("tests", "failures", "errors", "skipped"), 0)
+          for report in reports:
+              suite = ET.parse(report).getroot()
+              for key in totals:
+                  totals[key] += int(suite.get(key, 0))
+
+          line = f"reports={len(reports)} " + " ".join(f"{key}={value}" for key, value in totals.items())
+          print(line)
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
+              summary.write(f"{task}: {line}\n")
+
+          if totals["tests"] - totals["skipped"] == 0:
+              sys.exit("No TV unit test ran.")
+          if totals["failures"] or totals["errors"]:
+              sys.exit("TV unit tests failed.")
