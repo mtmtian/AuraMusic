@@ -1,6 +1,7 @@
 package com.auramusic.app.utils
 
 import com.auramusic.innertube.YouTubePlayerHttpStatusException
+import com.auramusic.innertube.YouTubePlayerRejection
 import com.auramusic.innertube.models.ResponseContext
 import com.auramusic.innertube.models.Thumbnails
 import com.auramusic.innertube.models.YouTubeClient
@@ -25,14 +26,13 @@ class TvPlaybackRequestFailureTest {
     @Test
     fun httpRefusalOfTheMainRequestStopsWithoutAskingOtherSources() {
         val expected = mapOf(
-            401 to TvPlaybackFailureReason.HTTP_UNAUTHORIZED,
-            403 to TvPlaybackFailureReason.HTTP_REJECTED,
-            451 to TvPlaybackFailureReason.HTTP_REJECTED,
-            429 to TvPlaybackFailureReason.RATE_LIMITED,
+            YouTubePlayerRejection.UNAUTHORIZED to TvPlaybackFailureReason.HTTP_UNAUTHORIZED,
+            YouTubePlayerRejection.REJECTED to TvPlaybackFailureReason.HTTP_REJECTED,
+            YouTubePlayerRejection.RATE_LIMITED to TvPlaybackFailureReason.RATE_LIMITED,
         )
-        for ((code, reason) in expected) {
+        for ((rejection, reason) in expected) {
             val failure = resolve { client ->
-                if (client == WEB_REMIX) Result.failure(YouTubePlayerHttpStatusException(code))
+                if (client == WEB_REMIX) Result.failure(YouTubePlayerHttpStatusException(rejection))
                 else Result.success(response("OK"))
             }
 
@@ -46,7 +46,7 @@ class TvPlaybackRequestFailureTest {
         val failure = resolve { client ->
             when (client) {
                 WEB_REMIX -> Result.success(response("ERROR"))
-                VISIONOS -> Result.failure(YouTubePlayerHttpStatusException(429))
+                VISIONOS -> Result.failure(YouTubePlayerHttpStatusException(YouTubePlayerRejection.RATE_LIMITED))
                 else -> Result.success(response("OK"))
             }
         }

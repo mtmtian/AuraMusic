@@ -12,6 +12,7 @@ import com.auramusic.innertube.NewPipeExtractor
 import com.auramusic.innertube.PoTokenProvider
 import com.auramusic.innertube.YouTube
 import com.auramusic.innertube.YouTubePlayerHttpStatusException
+import com.auramusic.innertube.YouTubePlayerRejection
 import com.auramusic.innertube.models.YouTubeClient
 import com.auramusic.innertube.models.YouTubeClient.Companion.ANDROID
 import com.auramusic.innertube.models.YouTubeClient.Companion.ANDROID_NO_SDK
@@ -66,11 +67,10 @@ internal enum class TvPlaybackErrorRoute {
     IGNORE,
 }
 
-internal fun tvPlaybackFailureForHttpStatus(statusCode: Int?): TvPlaybackFailureReason? = when (statusCode) {
-    401 -> TvPlaybackFailureReason.HTTP_UNAUTHORIZED
-    403, 451 -> TvPlaybackFailureReason.HTTP_REJECTED
-    429 -> TvPlaybackFailureReason.RATE_LIMITED
-    else -> null
+internal fun tvPlaybackFailureFor(rejection: YouTubePlayerRejection): TvPlaybackFailureReason = when (rejection) {
+    YouTubePlayerRejection.UNAUTHORIZED -> TvPlaybackFailureReason.HTTP_UNAUTHORIZED
+    YouTubePlayerRejection.REJECTED -> TvPlaybackFailureReason.HTTP_REJECTED
+    YouTubePlayerRejection.RATE_LIMITED -> TvPlaybackFailureReason.RATE_LIMITED
 }
 
 internal fun decideTvPlaybackResponse(
@@ -243,9 +243,7 @@ object YTPlayerUtils {
             return result.getOrElse { failure ->
                 if (failure is CancellationException) throw failure
                 if (failure is YouTubePlayerHttpStatusException) {
-                    val reason = tvPlaybackFailureForHttpStatus(failure.statusCode)
-                        ?: TvPlaybackFailureReason.UNKNOWN_STATUS
-                    throw TvPlaybackFailureException(videoId, reason)
+                    throw TvPlaybackFailureException(videoId, tvPlaybackFailureFor(failure.rejection))
                 }
                 null
             }

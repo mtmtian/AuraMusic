@@ -1,5 +1,6 @@
 package com.auramusic.app.utils
 
+import com.auramusic.innertube.YouTubePlayerRejection
 import com.auramusic.innertube.models.ResponseContext
 import com.auramusic.innertube.models.response.PlayerResponse
 import java.io.IOException
@@ -138,12 +139,18 @@ class TvPlaybackFailurePolicyTest {
 
     @Test
     fun rejectedAndRateLimitedHttpStatusesAreClassifiedWithoutTreatingTransportErrorsAsDenials() {
-        assertEquals(TvPlaybackFailureReason.HTTP_UNAUTHORIZED, tvPlaybackFailureForHttpStatus(401))
-        assertEquals(TvPlaybackFailureReason.HTTP_REJECTED, tvPlaybackFailureForHttpStatus(403))
-        assertEquals(TvPlaybackFailureReason.HTTP_REJECTED, tvPlaybackFailureForHttpStatus(451))
-        assertEquals(TvPlaybackFailureReason.RATE_LIMITED, tvPlaybackFailureForHttpStatus(429))
-        assertEquals(null, tvPlaybackFailureForHttpStatus(500))
-        assertEquals(null, tvPlaybackFailureForHttpStatus(null))
+        val expected = mapOf(
+            401 to TvPlaybackFailureReason.HTTP_UNAUTHORIZED,
+            403 to TvPlaybackFailureReason.HTTP_REJECTED,
+            451 to TvPlaybackFailureReason.HTTP_REJECTED,
+            429 to TvPlaybackFailureReason.RATE_LIMITED,
+        )
+        for ((code, reason) in expected) {
+            assertEquals("HTTP $code", reason, YouTubePlayerRejection.forHttpStatus(code)?.let(::tvPlaybackFailureFor))
+        }
+        for (code in listOf(400, 404, 500, 503)) {
+            assertEquals("HTTP $code", null, YouTubePlayerRejection.forHttpStatus(code))
+        }
     }
 
     @Test
