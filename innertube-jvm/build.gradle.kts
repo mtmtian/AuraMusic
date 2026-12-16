@@ -23,5 +23,6 @@ dependencies {
     implementation(libs.ktor.client.encoding)
     implementation(libs.brotli)
     implementation(libs.newpipeextractor)
+    compileOnly(libs.rhino)
     implementation(project(":timber-jvm"))
 }

@@ -37,6 +37,7 @@ timber = "5.0.1"
 materialKolor = "4.1.1"
 kuromojiIpadic = "0.9.0"
 newpipeextractor = "v0.26.5"
+rhino = "1.8.1"
 tinypinyin = "2.0.1"
 mlkit = "17.0.6"
 protobuf = "4.26.1"
@@ -125,6 +126,8 @@ androidx-test-junit = { module = "androidx.test.ext:junit", version.ref = "andro
 timber = { module = "com.jakewharton.timber:timber", version.ref = "timber" }
 
 newpipeextractor = { module = "com.github.TeamNewPipe:NewPipeExtractor", version.ref = "newpipeextractor" }
+# Compile-only (the TV player solver). Must equal the version that NewPipeExtractor v0.26.5 brings at run time.
+rhino = { module = "org.mozilla:rhino", version.ref = "rhino" }
 
 kuromoji-ipadic = { module = "com.atilika.kuromoji:kuromoji-ipadic", version.ref = "kuromojiIpadic" }
 tinypinyin = { module = "com.github.promeG:tinypinyin", version.ref = "tinypinyin" }
