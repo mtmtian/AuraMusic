@@ -18,6 +18,7 @@ import android.util.DisplayMetrics
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import com.auramusic.app.ui.tv.tvDarkTheme
+import com.auramusic.app.ui.tv.tvAcceptanceModifier
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -186,7 +187,7 @@ class TvMainActivity : ComponentActivity() {
               val playerConnection by playerConnectionFlow.collectAsState()
 
               // Theme preferences
-              val darkMode by rememberEnumPreference(DarkModeKey, com.auramusic.app.ui.screens.settings.DarkMode.AUTO)
+              val darkMode by rememberEnumPreference(DarkModeKey, DarkMode.AUTO)
               val useDarkTheme = tvDarkTheme(darkMode)
 
               val pureBlack by rememberPreference(PureBlackKey, defaultValue = false)
@@ -241,7 +242,13 @@ class TvMainActivity : ComponentActivity() {
                       LocalPlayerConnection provides playerConnection
                   ) {
                       TvProjectorTheme(useDarkTheme, pureBlack, themeColor, fontScale / 1.15f * uiScale) {
-                          TvApp(playerConnection = playerConnection, navigator = tvNavigator)
+                          TvApp(
+                              playerConnection = playerConnection,
+                              navigator = tvNavigator,
+                              surfaceModifier = if (BuildConfig.TV_ACCEPTANCE) {
+                                  tvAcceptanceModifier(darkMode, playerConnection)
+                              } else androidx.compose.ui.Modifier,
+                          )
                       }
                   }
               }

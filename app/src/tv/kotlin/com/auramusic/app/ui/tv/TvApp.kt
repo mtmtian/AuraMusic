@@ -177,12 +177,14 @@ import com.auramusic.innertube.YouTube.SearchFilter.Companion.FILTER_FEATURED_PL
 import com.auramusic.innertube.YouTube.SearchFilter.Companion.FILTER_PODCAST
 import com.auramusic.innertube.YouTube.SearchFilter.Companion.FILTER_SONG
 import com.auramusic.innertube.YouTube.SearchFilter.Companion.FILTER_VIDEO
+import com.auramusic.innertube.YouTubeConstants
 import com.auramusic.innertube.pages.HomePage
 import com.auramusic.app.constants.DarkModeKey
 import com.auramusic.app.ui.screens.settings.DarkMode
 import com.auramusic.app.ui.screens.settings.AppFont
 import com.auramusic.app.constants.CheckForUpdatesKey
 import com.auramusic.app.utils.ReleaseInfo
+import com.auramusic.app.utils.TvEvidence
 import com.auramusic.app.utils.Updater
 import com.auramusic.app.utils.rememberEnumPreference
 import com.auramusic.app.utils.rememberPreference
@@ -231,7 +233,11 @@ enum class TvSection(val label: Int) {
  */
  @OptIn(ExperimentalComposeUiApi::class)
  @Composable
- fun TvApp(playerConnection: PlayerConnection?, navigator: TvNavigator = rememberTvNavigator()) {
+ fun TvApp(
+     playerConnection: PlayerConnection?,
+     navigator: TvNavigator = rememberTvNavigator(),
+     surfaceModifier: Modifier = Modifier,
+ ) {
      val windowInfo = LocalWindowInfo.current
      val inputMode = LocalInputModeManager.current
      LaunchedEffect(windowInfo, inputMode) {
@@ -445,7 +451,7 @@ enum class TvSection(val label: Int) {
            LocalTvFocusVisit provides focusVisit,
        ) {
          Surface(
-             modifier = Modifier
+             modifier = surfaceModifier
                  .fillMaxSize()
                  .onPreviewKeyEvent(onPreviewKeyEvent),
              color = MaterialTheme.colorScheme.background,
@@ -1439,6 +1445,7 @@ fun TvSearchScreen(
         }
     }
 
+    val videoIndex = LocalTvMvIndex.current
     val searchGroups = if (query.isNotEmpty() && !isLoading) {
         buildList {
             fun <T : LocalItem> local(section: String, title: String, items: List<T>) {
@@ -1446,17 +1453,28 @@ fun TvSearchScreen(
                     TvSearchResultItem(
                         item = item,
                         current = item.id == current?.id,
-                        onClick = { saveQueryToHistory(); handleSearchItemClick(item, playerConnection, navigator) },
+                        onClick = {
+                            saveQueryToHistory()
+                            TvEvidence.from(TvEvidence.Origin.SEARCH) { handleSearchItemClick(item, playerConnection, navigator) }
+                        },
                         modifier = modifier,
                     )
                 }?.let(::add)
             }
             fun <T : YTItem> online(section: String, title: String, items: List<T>) {
+                val videoShelf = filter == FILTER_VIDEO || title == YouTubeConstants.SECTION_VIDEOS
                 searchGroup(section, title, items, { it.id }) { item, modifier ->
                     TvYTSearchResultItem(
                         item = item,
+                        videoShelf = videoShelf,
                         current = item.id == current?.id,
-                        onClick = { saveQueryToHistory(); handleYTSearchItemClick(context, item, playerConnection, navigator) },
+                        onClick = {
+                            saveQueryToHistory()
+                            if (item is SongItem) videoIndex.select(item, videoShelf)
+                            TvEvidence.from(TvEvidence.Origin.SEARCH) {
+                                handleYTSearchItemClick(context, item, playerConnection, navigator, videoShelf, withRadio = true)
+                            }
+                        },
                         modifier = modifier,
                     )
                 }?.let(::add)
@@ -1798,11 +1816,11 @@ private fun TvSearchResultItem(item: LocalItem, onClick: () -> Unit, modifier: M
 }
 
 @Composable
-private fun TvYTSearchResultItem(item: YTItem, onClick: () -> Unit, modifier: Modifier = Modifier, current: Boolean) {
+private fun TvYTSearchResultItem(item: YTItem, onClick: () -> Unit, modifier: Modifier = Modifier, current: Boolean, videoShelf: Boolean) {
     TvTrackRow(
         item.title, item.tvSubtitle, item.thumbnail,
         (item as? SongItem)?.duration?.let { makeTimeString(it * 1000L) },
-        current, modifier, mv = tvMv(item as? SongItem), onClick = onClick,
+        current, modifier, mv = tvMv(item as? SongItem, videoShelf), onClick = onClick,
     )
 }
 
@@ -1824,9 +1842,11 @@ fun handleYTSearchItemClick(
     item: YTItem,
     playerConnection: PlayerConnection?,
     navigator: TvNavigator,
+    videoShelf: Boolean = false,
+    withRadio: Boolean = false,
 ) {
     when (item) {
-        is SongItem -> TvPlayback.playVideoOrSong(playerConnection, navigator, item)
+        is SongItem -> TvPlayback.playVideoOrSong(context, playerConnection, navigator, item, videoShelf, withRadio)
         is AlbumItem -> navigator.navigate(TvDestination.Album(item.browseId, item))
         is ArtistItem -> {
             item.id?.let { artistId ->

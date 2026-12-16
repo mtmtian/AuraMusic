@@ -522,6 +522,8 @@ constructor(
         startPositionMs: Long,
     ): ListenableFuture<MediaItemsWithStartPosition> =
         scope.future {
+            // An external controller replaces the queue without a TvEvidence.play.
+            com.auramusic.app.utils.TvEvidence.untagged()
             val defaultResult = MediaItemsWithStartPosition(emptyList(), startIndex, startPositionMs)
             val path = mediaItems.firstOrNull()?.mediaId?.split("/")
                 ?: return@future defaultResult

@@ -6,6 +6,8 @@
 package com.auramusic.app.ui.tv
 
 import androidx.compose.foundation.background
+import com.auramusic.app.utils.tvSignedAudioFailure
+import com.auramusic.app.utils.tvAudioStop
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
@@ -264,7 +266,10 @@ fun TvPlayerScreen(
     val player by pc?.service?.playerFlow?.collectAsState() ?: remember { mutableStateOf(null) }
     val audioPlaying by pc?.isPlaying?.collectAsState() ?: remember { mutableStateOf(false) }
     val audioAdvancing = tvActuallyPlaying(player)
-    val playbackError by pc?.error?.collectAsState() ?: remember { mutableStateOf(null) }
+    val reportedError by pc?.error?.collectAsState() ?: remember { mutableStateOf(null) }
+    val playbackError = reportedError?.takeIf { error ->
+        error.tvAudioStop()?.let { it.mediaId == player?.currentMediaItem?.mediaId && player?.playerError === error } ?: true
+    }
     val retryable = playbackError != null
     val song by pc?.currentSong?.collectAsState(initial = null) ?: remember { mutableStateOf(null) }
     val windows by pc?.queueWindows?.collectAsState() ?: remember { mutableStateOf(emptyList()) }
@@ -274,16 +279,20 @@ fun TvPlayerScreen(
     val guest by pc?.guestVideoActive?.collectAsState() ?: remember { mutableStateOf(false) }
     val videoQueueState by VideoPlaybackManager.uiState.collectAsState()
     val navigator = LocalTvNavigator.current
-    // During a first episode load, the shared player can still contain the previous music queue.
-    val episode = navigator.pendingEpisode
-    if (episode != null) {
-        val matching = videoQueueState.session?.videoId == episode.id
+    // During a first guest load, the shared player can still contain the previous music queue.
+    val guestItem = navigator.pendingGuest
+    if (pc != null && !guest && guestItem == null) {
+        val window = windows.getOrNull(index)?.uid
+        playbackError?.let { if (window != null) TvEmbeddedPlayback(pc, it, window) }
+    }
+    if (guestItem != null) {
+        val matching = videoQueueState.session?.videoId == guestItem.id
         val installed = guest && matching && videoQueueState.error == null &&
-            (TvPlayback.matchesGuest(episode.id, player?.currentMediaItem?.mediaId) || videoQueueState.isPlaying)
+            (TvPlayback.matchesGuest(guestItem.id, player?.currentMediaItem?.mediaId) || videoQueueState.isPlaying)
         if (!installed) {
-            var timedOut by remember(episode) { mutableStateOf(false) }
+            var timedOut by remember(guestItem) { mutableStateOf(false) }
             if (pc != null && matching && videoQueueState.error == null && !timedOut) {
-                LaunchedEffect(episode) {
+                LaunchedEffect(guestItem) {
                     delay(25_000L)
                     timedOut = true
                 }
@@ -295,22 +304,22 @@ fun TvPlayerScreen(
                     navigator.retryPendingEpisode = null
                     timedOut = false
                     pc?.player?.stop()
-                    VideoPlaybackManager.playWithDetails(context, episode.id, episode.title, episode.author?.name.orEmpty())
+                    VideoPlaybackManager.playWithDetails(context, guestItem.id, guestItem.title, guestItem.channelLabel())
                 }
-                DisposableEffect(navigator, episode, pc) {
+                DisposableEffect(navigator, guestItem, pc) {
                     navigator.retryPendingEpisode = retry
                     onDispose { navigator.retryPendingEpisode = null }
                 }
                 TvErrorScreen(stringResource(R.string.error_loading), focusRequester = retryFocus, onRetry = retry)
-                LaunchedEffect(episode) {
+                LaunchedEffect(guestItem) {
                     withFrameNanos { }
                     retryFocus.requestFocus()
                 }
             }
             return
         }
-        LaunchedEffect(episode) {
-            if (navigator.pendingEpisode == episode) navigator.pendingEpisode = null
+        LaunchedEffect(guestItem) {
+            if (navigator.pendingGuest == guestItem) navigator.pendingGuest = null
         }
     }
     val isPlaying = audioPlaying
@@ -332,13 +341,26 @@ fun TvPlayerScreen(
     val media = rememberTvPlayerMedia(pc, player, videoEnabled,
         if (guest) videoQueue.isNotEmpty() else windows.isNotEmpty(), quality, codec, artistVisit?.media)
     val presentation = media.presentation
+    val videoFailed = videoEnabled && !guest && !retryable && presentation.videoFailed
+    var videoNotice by remember(presentation.videoRequest) { mutableStateOf(false) }
+    LaunchedEffect(presentation.videoRequest, media.manualFailure) {
+        videoNotice = media.manualFailure
+        if (videoNotice) {
+            delay(3000)
+            videoNotice = false
+        }
+    }
     val track = media.metadata
     val label = track?.let { rememberTvTrackLabel(it) }
     val lyrics = media.lyrics
     val content = presentation.content
     val trackKey = presentation.track
     val restored = artistVisit?.takeIf { it.mode.track == trackKey }
-    var fullscreenState by remember(trackKey) { mutableStateOf(restored?.mode ?: TvPlayerFullscreenState(trackKey)) }
+    val restoredSelection = remember(artistVisit) { artistVisit?.media?.selection }
+    val selection = media.selection?.takeIf { it.id == trackKey.mediaId }
+    var fullscreenState by remember(trackKey, selection) {
+        mutableStateOf(restored?.mode?.takeIf { selection === restoredSelection } ?: TvPlayerFullscreenState(trackKey))
+    }
     var overlay by remember(trackKey) { mutableStateOf<TvPlayerOverlay?>(null) }
     var splitPaneFocused by remember(trackKey) { mutableStateOf(false) }
     var qualityTransition by remember(trackKey) { mutableStateOf(false) }
@@ -509,14 +531,14 @@ fun TvPlayerScreen(
                 return@launch
             }
             val source = try {
-                resolveTvVideo(track, selected, codec, knownVideoId = binding.id)
+                resolveTvVideo(track, selected, codec, player, knownVideoId = binding.id)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
                 null
             }
             if (media.binding != binding) return@launch
-            if (source != null && media.replaceVideo(binding, source)) {
+            if (source is TvResolvedVideo && media.replaceVideo(binding, source)) {
                 setQualityName(selected.name)
                 qualityTransition = true
             } else {
@@ -776,6 +798,11 @@ fun TvPlayerScreen(
                     onContent = ::selectContent,
                     onArtists = if (credits.isNotEmpty()) ::openArtists else null,
                     onRetryLyrics = if (media.lyricFailed) ({ media.retryLyrics(); closeOverlay() }) else null,
+                    onRetryVideo = if (videoFailed) ({
+                        media.retryVideo()
+                        fullscreenState = TvPlayerFullscreenState(trackKey)
+                        closeOverlay()
+                    }) else null,
                     onQuality = ::applyQuality,
                     onCaptions = { setCaptionsOn(it); closeOverlay() },
                     modifier = if (overlay == TvPlayerOverlay.Content) Modifier.layout { measurable, constraints ->
@@ -797,7 +824,19 @@ fun TvPlayerScreen(
                     },
                 )
             }
-            qualityFailed?.let { failed ->
+            if (overlay == null && (retryable || videoFailed && videoNotice)) {
+                val message = when {
+                    playbackError == null -> presentation.video.statusLabel()
+                    playbackError.tvAudioStop() != null -> playbackError.tvSignedAudioFailure()?.backup?.messageRes()
+                        ?: R.string.tv_audio_unavailable
+                    else -> R.string.tv_audio_failed
+                }
+                Text(
+                    stringResource(message),
+                    Modifier.align(Alignment.TopCenter).background(MaterialTheme.colorScheme.surface).padding(12.dp),
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+            } else qualityFailed?.let { failed ->
                 Text(
                     stringResource(R.string.tv_video_quality_unavailable, failed.label),
                     Modifier.align(Alignment.TopCenter).background(MaterialTheme.colorScheme.surface).padding(12.dp),
@@ -1009,6 +1048,12 @@ private fun TvTransportSurface(content: @Composable () -> Unit) {
     }
 }
 
+internal fun TvVideoAvailability.statusLabel() = when (this) {
+    TvVideoAvailability.Unavailable -> R.string.tv_video_no_match
+    TvVideoAvailability.LookupFailed -> R.string.tv_video_lookup_failed
+    else -> R.string.tv_mv_failed
+}
+
 private fun TvPlayerPresentation.contentChoices() = buildList {
     if (canChooseVideo) add(TvContent.Video to R.string.tv_video)
     if (track.mediaId != null && (!hasLyrics || content == TvContent.Cover)) add(TvContent.Cover to R.string.widget_album_art)
@@ -1105,6 +1150,7 @@ private fun TvFullscreenPanel(
     onContent: (TvContent) -> Unit,
     onArtists: (() -> Unit)?,
     onRetryLyrics: (() -> Unit)?,
+    onRetryVideo: (() -> Unit)?,
     onQuality: (VideoQuality) -> Unit,
     onCaptions: (Boolean) -> Unit,
     modifier: Modifier,
@@ -1140,8 +1186,11 @@ private fun TvFullscreenPanel(
                 if (onArtists != null) {
                     TvSecondaryButton(stringResource(R.string.artists), Modifier.fillMaxWidth(), onClick = onArtists)
                 }
-                if (LocalTvMvIndex.current[presentation.track.mediaId] == TvMv.Failed) {
-                    Text(stringResource(R.string.tv_mv_failed), style = MaterialTheme.typography.bodySmall)
+                if (presentation.videoEnabled && (presentation.videoFailed || presentation.video == TvVideoAvailability.Unavailable)) {
+                    Text(stringResource(presentation.video.statusLabel()), style = MaterialTheme.typography.bodyMedium)
+                }
+                if (onRetryVideo != null) {
+                    TvSecondaryButton(stringResource(R.string.tv_retry_video), Modifier.fillMaxWidth(), onClick = onRetryVideo)
                 }
                 if (onRetryLyrics != null) {
                     TvSecondaryButton(stringResource(R.string.tv_retry_lyrics), Modifier.fillMaxWidth(), onClick = onRetryLyrics)

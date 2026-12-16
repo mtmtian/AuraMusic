@@ -7,8 +7,11 @@ import com.auramusic.innertube.models.YouTubeClient.Companion.WEB_REMIX
 import com.auramusic.innertube.YouTube.SearchFilter
 import com.auramusic.innertube.models.SongItem
 import com.auramusic.innertube.models.YTItem
+import kotlinx.coroutines.CancellationException
 
 object AuraVideo {
+    class IdentityMismatch : IllegalStateException("Unexpected video response")
+    class PlaybackDenied : IllegalStateException("Video playback denied")
     private const val TAG = "AuraVideo"
     data class VideoStreamResult(
         val url: String,
@@ -501,13 +504,21 @@ object AuraVideo {
         videoId: String,
         quality: VideoQuality = currentPreferredQuality,
         codec: VideoCodec = currentPreferredCodec,
+        requireMatchingId: Boolean = false,
+        checkPicture: (suspend (String) -> Boolean)? = null,
+        requireGuestAudio: Boolean = false,
     ): Result<VideoStreamSource> = runCatching {
-        val streamInfo = NewPipeExtractor.getStreamInfo(videoId)
+        val streamInfo = if (requireGuestAudio) NewPipeExtractor.tvGuestInfo(videoId)
+            else NewPipeExtractor.getStreamInfo(videoId)
 
         if (streamInfo != null) {
+            val attempted = mutableSetOf<String>()
+            if ((requireMatchingId || requireGuestAudio) && streamInfo.id != videoId) throw IdentityMismatch()
             val muxedVideoStreams = streamInfo.videoStreams
             val videoOnlyStreams = streamInfo.videoOnlyStreams
-            val audioStreams = streamInfo.audioStreams
+            val audioStreams = if (requireGuestAudio) streamInfo.audioStreams.filter {
+                it.audioTrackType == null || it.audioTrackType == org.schabi.newpipe.extractor.stream.AudioTrackType.ORIGINAL
+            } else streamInfo.audioStreams
 
             Log.d(
                 TAG,
@@ -517,7 +528,8 @@ object AuraVideo {
             )
 
             fun mergedSource(): VideoStreamSource.Merged? {
-                val videoOnly = findBestStream(videoOnlyStreams, requireAudio = false, quality = quality, codec = codec)
+                val videoOnly = findBestStream(videoOnlyStreams.filterNot { it.content in attempted },
+                    requireAudio = false, quality = quality, codec = codec)
                 val audioOnly = pickBestAudioStream(audioStreams)
                 val videoUrl = videoOnly?.content ?: videoOnly?.url
                 val audioUrl = audioOnly?.content ?: audioOnly?.url
@@ -544,7 +556,8 @@ object AuraVideo {
                     muxedVideoStreams,
                 )
                 for (streams in streamGroups) {
-                    val stream = findBestStream(streams, requireAudio = true, quality = quality, codec = codec)
+                    val stream = findBestStream(streams.filterNot { it.content in attempted },
+                        requireAudio = true, quality = quality, codec = codec)
                     val url = stream?.content ?: stream?.url
                     if (stream != null && !url.isNullOrBlank()) {
                         Log.d(TAG, "getVideoStreamSource: Using SINGLE muxed stream ${stream.resolution}")
@@ -560,25 +573,37 @@ object AuraVideo {
             // Above 720p the merged path is the only one on offer, because muxed streams
             // cap out below that - and "auto" means taking the best available, which is
             // the same path for the same reason.
-            if (quality.isAuto || quality.height > 720) {
-                mergedSource()?.let { return@runCatching it }
-                Log.d(TAG, "getVideoStreamSource: Merged path unavailable, falling back to muxed/single")
+            while (attempted.size < 3) {
+                val candidate = if (quality.isAuto || quality.height > 720) {
+                    mergedSource() ?: singleSource()
+                } else {
+                    singleSource() ?: mergedSource()
+                } ?: break
+                if (checkPicture == null) return@runCatching candidate
+                val url = when (candidate) {
+                    is VideoStreamSource.Single -> candidate.url
+                    is VideoStreamSource.Merged -> candidate.videoUrl
+                }
+                if (!attempted.add(url)) break
+                if (checkPicture(url)) return@runCatching candidate
             }
-
-            singleSource()?.let { return@runCatching it }
-
-            // Some videos only expose separate streams. Merge them even for
-            // <=720p rather than handing ExoPlayer a silent video-only URL.
-            mergedSource()?.let { return@runCatching it }
+            // Do not repeat the lookup or switch sources after a failed probe.
+            check(attempted.isEmpty()) { "No readable picture in video response" }
         }
 
+        // A guest needs sound. The legacy picture fallback also accepts video-only
+        // data and would issue a second lookup for this selection.
+        check(!requireGuestAudio) { "No video with audio" }
         // Fall back to the older resolver, which includes the YouTube player API
         // fallback if NewPipe cannot extract stream info at all.
-        val singleResult = runCatching { getVideoStreamUrl(videoId).getOrThrow() }
-            .getOrNull()
+        val singleResult = getVideoStreamUrl(videoId, requireMatchingId = requireMatchingId)
+            .onFailure { if (it is IdentityMismatch || it is PlaybackDenied) throw it }.getOrNull()
             ?: throw Exception("No playable video stream found")
 
+        check(checkPicture == null || checkPicture(singleResult.url)) { "No readable video stream" }
         VideoStreamSource.Single(singleResult.url, singleResult.mimeType)
+    }.onFailure {
+        if (checkPicture != null && it is CancellationException) throw it
     }
 
     /**
@@ -589,10 +614,12 @@ object AuraVideo {
         videoId: String,
         quality: VideoQuality = currentPreferredQuality,
         codec: VideoCodec = currentPreferredCodec,
+        requireMatchingId: Boolean = false,
     ): Result<VideoStreamResult> = runCatching {
         val streamInfo = NewPipeExtractor.getStreamInfo(videoId)
         
         if (streamInfo != null) {
+            if (requireMatchingId && streamInfo.id != videoId) throw IdentityMismatch()
             val muxedVideoStreams = streamInfo.videoStreams // These have both video and audio
             val videoOnlyStreams = streamInfo.videoOnlyStreams // These are video only (no audio)
             
@@ -668,8 +695,10 @@ object AuraVideo {
         // Fallback to YouTube player API if NewPipe fails
         Log.d(TAG,"AuraVideo: NewPipe failed, trying YouTube player API")
         val playerResponse = YouTube.player(videoId, client = WEB_REMIX).getOrThrow()
+        if (requireMatchingId && playerResponse.videoDetails?.videoId != videoId) throw IdentityMismatch()
         
         if (playerResponse.playabilityStatus.status != "OK") {
+            if (requireMatchingId) throw PlaybackDenied()
             throw Exception("Playability error: ${playerResponse.playabilityStatus.reason ?: playerResponse.playabilityStatus.status}")
         }
 

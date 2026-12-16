@@ -10,9 +10,12 @@
         android:name="android.hardware.touchscreen"
         android:required="false" />
 
+    <!-- The TV lookup compiles the YouTube player script once per process (TvPlayerScript), which needs
+         more heap than a TV box's default per-app limit, and it refuses below 256 MiB. TV builds only. -->
     <application
         android:banner="@drawable/tv_banner"
         android:label="@string/app_name_tv"
+        android:largeHeap="true"
         tools:replace="android:banner,android:label">
 
         <provider

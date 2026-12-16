@@ -20,6 +20,7 @@ import com.auramusic.app.models.MediaMetadata.Artist
 import com.auramusic.app.models.toMediaMetadata
 import com.auramusic.app.playback.PlayerConnection
 import com.auramusic.app.playback.queues.YouTubeQueue
+import com.auramusic.app.utils.TvEvidence
 import com.auramusic.app.utils.dataStore
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
@@ -934,11 +935,13 @@ class ListenTogetherManager @Inject constructor(
                             if (playerConnection !== connection) return@launch
                             val player = connection.player
                             
+                            // The host's queue replaces this one without a TvEvidence.play.
+                            TvEvidence.untagged()
                             // Map TrackInfo to MediaItems
                             val mediaItems = queue.map { track ->
                                 track.toMediaMetadata().toMediaItem()
                             }
-                            
+
                             // Try to find current track in new queue to preserve playback state
                             val currentId = player.currentMediaItem?.mediaId
                             var newIndex = -1
@@ -1012,6 +1015,9 @@ class ListenTogetherManager @Inject constructor(
 
         // Cancel any pending sync job
         activeSyncJob?.cancel()
+
+        // The host's queue replaces this one without a TvEvidence.play.
+        if (currentTrack != null || !queue.isNullOrEmpty()) TvEvidence.untagged()
 
         // If no track, just pause and clear/set queue
         if (currentTrack == null) {

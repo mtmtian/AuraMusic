@@ -102,12 +102,13 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 import java.net.Proxy
 import kotlin.random.Random
+import java.io.IOException
 
-/** Why YouTube refused a player request outright. On TV the current item stops instead of trying other sources. */
-enum class YouTubePlayerRejection {
-    UNAUTHORIZED,
-    REJECTED,
-    RATE_LIMITED;
+/** HTTP refusal classes shared by the TV player entry points. */
+enum class YouTubePlayerRejection(val streamKind: TvStreamDenied.Kind) {
+    UNAUTHORIZED(TvStreamDenied.Kind.UNAVAILABLE),
+    REJECTED(TvStreamDenied.Kind.UNAVAILABLE),
+    RATE_LIMITED(TvStreamDenied.Kind.CHALLENGE);
 
     companion object {
         fun forHttpStatus(statusCode: Int): YouTubePlayerRejection? = when (statusCode) {
@@ -119,7 +120,8 @@ enum class YouTubePlayerRejection {
     }
 }
 
-class YouTubePlayerHttpStatusException(val rejection: YouTubePlayerRejection) : Exception("YouTube player request rejected")
+class YouTubePlayerHttpStatusException(val rejection: YouTubePlayerRejection) :
+    IOException("YouTube player request rejected")
 
 /**
  * Parse useful data with [InnerTube] sending requests.
@@ -1256,6 +1258,19 @@ object YouTube {
         innerTube.deletePlaylist(WEB_REMIX, playlistId)
     }
 
+    // TV must observe the original response. The general player helper
+    // retries exceptions with a different client, including HTTP refusals.
+    suspend fun tvPlayer(
+        videoId: String, playlistId: String?, poToken: String?,
+        client: YouTubeClient = YouTubeClient.WEB_REMIX,
+    ): PlayerResponse =
+        try {
+            innerTube.player(client, videoId, playlistId, null, poToken, client == YouTubeClient.WEB_REMIX).body<PlayerResponse>()
+        } catch (e: io.ktor.client.plugins.ResponseException) {
+            YouTubePlayerRejection.forHttpStatus(e.response.status.value)?.let { throw YouTubePlayerHttpStatusException(it) }
+            throw IOException("TV player request failed")
+        }
+
     suspend fun player(
         videoId: String,
         playlistId: String? = null,
@@ -1288,9 +1303,7 @@ object YouTube {
                 throw e
             }
         }
-    }.onFailure {
-        if (tvPlayback && it is CancellationException) throw it
-    }
+    }.onFailure { if (tvPlayback && it is CancellationException) throw it }
 
     suspend fun registerPlayback(playlistId: String? = null, playbackTracking: String) = runCatching {
         val cpn = (1..16).map {

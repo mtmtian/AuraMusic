@@ -122,6 +122,7 @@ import com.auramusic.innertube.pages.ArtistPage
 import com.auramusic.innertube.utils.completed
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import com.auramusic.app.utils.TvEvidence
 import com.auramusic.app.utils.makeTimeString
 import com.auramusic.app.utils.rememberPreference
 
@@ -256,6 +257,7 @@ fun TvAlbumDetailScreen(
         displaySongs = displaySongs,
         playerConnection = playerConnection,
         playAllTitle = displayTitle,
+        origin = TvEvidence.Origin.ALBUM,
         onBackClick = onBackClick,
         focusRequester = focusRequester,
         onNavigateUp = onNavigateUp,
@@ -351,7 +353,8 @@ fun TvArtistDetailScreen(artistId: String, playerConnection: PlayerConnection?, 
     TvDetailLayout(
         title = displayTitle, subtitle = page?.monthlyListenerCount.orEmpty(), meta = "",
         thumbnailUrl = displayThumbnail, displaySongs = tracks, playerConnection = playerConnection,
-        playAllTitle = displayTitle, onBackClick = onBackClick, focusRequester = focusRequester,
+        playAllTitle = displayTitle, origin = TvEvidence.Origin.ARTIST,
+        onBackClick = onBackClick, focusRequester = focusRequester,
         onNavigateUp = onNavigateUp, showLikeButton = true, isLiked = isSubscribed,
         accountSaved = catalog?.saved(TvFeed.Artists, artistId) == true,
         hasShelves = sections.isNotEmpty(),
@@ -362,7 +365,11 @@ fun TvArtistDetailScreen(artistId: String, playerConnection: PlayerConnection?, 
                 YouTubeSectionRow(
                     title = section.title, items = section.items,
                     focusSection = "artist-shelf-$index", playerConnection = playerConnection,
-                    onYTItemClick = { handleYTSearchItemClick(context, it, playerConnection, navigator) },
+                    onYTItemClick = {
+                        TvEvidence.from(TvEvidence.Origin.ARTIST) {
+                            handleYTSearchItemClick(context, it, playerConnection, navigator)
+                        }
+                    },
                 )
             }
         }
@@ -482,6 +489,7 @@ fun TvArtistDetailScreen(artistId: String, playerConnection: PlayerConnection?, 
         displaySongs = displaySongs,
         playerConnection = playerConnection,
         playAllTitle = displayTitle,
+        origin = TvEvidence.Origin.PLAYLIST,
         onBackClick = onBackClick,
         focusRequester = focusRequester,
         onNavigateUp = onNavigateUp,
@@ -560,6 +568,8 @@ private fun TvDetailLayout(
     displaySongs: List<DisplaySong>,
     playerConnection: PlayerConnection?,
     playAllTitle: String?,
+    /** The screen this page is, for the projector log only. */
+    origin: TvEvidence.Origin,
     onBackClick: () -> Unit,
     focusRequester: FocusRequester? = null,
     onNavigateUp: (() -> Unit)? = null,
@@ -628,11 +638,11 @@ private fun TvDetailLayout(
                 if (meta.isNotBlank()) Text(meta, style = MaterialTheme.typography.bodySmall)
                 if (displaySongs.isNotEmpty()) {
                     TvPrimaryButton(stringResource(R.string.play_all), Modifier.fillMaxWidth(), focusRequester = entryFocus) {
-                        playerConnection.playAll(displaySongs, playAllTitle)
+                        TvEvidence.from(origin) { playerConnection.playAll(displaySongs, playAllTitle) }
                         if (playerConnection != null) navigator.navigate(TvDestination.Player)
                     }
                     TvSecondaryButton(stringResource(R.string.shuffle), Modifier.fillMaxWidth()) {
-                        playerConnection.playAll(displaySongs.shuffled(), playAllTitle)
+                        TvEvidence.from(origin) { playerConnection.playAll(displaySongs.shuffled(), playAllTitle) }
                         if (playerConnection != null) navigator.navigate(TvDestination.Player)
                     }
                 }
@@ -659,7 +669,9 @@ private fun TvDetailLayout(
                         isCurrent = nowPlaying?.id == song.id && (song.id !in repeats || markedIndex == index),
                         onClick = {
                             if (!sameOccurrence(index) || !TvPlayback.openCurrent(playerConnection, navigator, song.id)) {
-                                playerConnection.playAll(displaySongs, playAllTitle, startIndex = index)
+                                TvEvidence.from(origin) {
+                                    playerConnection.playAll(displaySongs, playAllTitle, startIndex = index)
+                                }
                                 if (playerConnection != null) navigator.navigate(TvDestination.Player)
                             }
                         },

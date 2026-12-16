@@ -24,5 +24,22 @@
     <string name="tv_cursor_hint">← → Move cursor   ·   OK Keyboard   ·   Back Finish</string>
     <string name="tv_official_mv">Official music video</string>
     <string name="tv_matched_mv">Matching music video available</string>
-    <string name="tv_mv_failed">The video could not be loaded</string>
+    <string name="tv_mv_failed">Video found but unable to play</string>
+    <string name="tv_video_no_match">No matching video found</string>
+    <string name="tv_video_lookup_failed">Unable to look up the video</string>
+    <string name="tv_audio_unavailable">Audio unavailable for this track</string>
+    <string name="tv_retry_video">Retry video</string>
+    <string name="tv_audio_failed">Playback failed · Press Play to retry this track</string>
+    <string name="tv_embed_title">Audio unavailable</string>
+    <string name="tv_embed_offer">Try this track in the YouTube player here. Your queue will stay in place.</string>
+    <string name="tv_signed_empty">Signature required. No backup audio available.</string>
+    <string name="tv_backup_timeout">Backup audio request timed out</string>
+    <string name="tv_backup_mismatch">No matching backup audio track</string>
+    <string name="tv_backup_denied">Backup audio unavailable</string>
+    <string name="tv_backup_lookup">Could not load backup audio information</string>
+    <string name="tv_backup_probe">Could not read the backup audio track</string>
+    <string name="tv_embed_open">Open YouTube player</string>
+    <string name="tv_embed_failed">YouTube could not play this track</string>
+    <string name="tv_embed_toggle">Play / Pause</string>
+    <string name="tv_embed_loading">Loading YouTube…</string>
 </resources>

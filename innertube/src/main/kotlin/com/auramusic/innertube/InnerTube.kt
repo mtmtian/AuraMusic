@@ -25,9 +25,25 @@ import kotlinx.serialization.json.Json
 import java.net.Proxy
 import java.io.IOException
 import kotlinx.coroutines.delay
+import kotlin.coroutines.AbstractCoroutineContextElement
+import kotlin.coroutines.CoroutineContext
+import kotlin.coroutines.coroutineContext
 import java.util.*
 import kotlin.io.encoding.Base64
 import kotlin.io.encoding.ExperimentalEncodingApi
+
+/** Local acceptance build. Only the playback resolver installs this element. */
+abstract class PlayerObservation : AbstractCoroutineContextElement(Key) {
+    companion object Key : CoroutineContext.Key<PlayerObservation>
+    abstract fun built(login: Boolean, auth: Boolean, proofField: Boolean, proofNonBlank: Boolean)
+    abstract fun returned(auth: Boolean)
+
+    @OptIn(ExperimentalSerializationApi::class)
+    fun missingStatus(error: Exception): Boolean =
+        generateSequence<Throwable>(error) { it.cause }.take(8)
+            .filterIsInstance<kotlinx.serialization.MissingFieldException>()
+            .any { "playabilityStatus" in it.missingFields || "status" in it.missingFields }
+}
 
 /**
  * Provide access to InnerTube endpoints.
@@ -282,6 +298,7 @@ class InnerTube {
         poToken: String? = null,
         setLogin: Boolean = false,
     ) = withRetry {
+        val observation = if (client == YouTubeClient.WEB_REMIX) coroutineContext[PlayerObservation] else null
         httpClient.post("player") {
             val useLogin = shouldUseLogin(client, setLogin)
             ytClient(client, setLogin = useLogin)
@@ -310,6 +327,13 @@ class InnerTube {
                     } else null,
                 )
             )
+            observation?.let {
+                val proof = (body as? PlayerBody)?.serviceIntegrityDimensions
+                it.built(useLogin, !headers[HttpHeaders.Authorization].isNullOrBlank(),
+                    proof != null, !proof?.poToken.isNullOrBlank())
+            }
+        }.also {
+            observation?.returned(!it.call.request.headers[HttpHeaders.Authorization].isNullOrBlank())
         }
     }
 

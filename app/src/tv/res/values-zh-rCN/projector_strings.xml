@@ -24,5 +24,22 @@
     <string name="tv_cursor_hint">← → 移动光标　确认打开键盘　返回结束编辑</string>
     <string name="tv_official_mv">官方 MV</string>
     <string name="tv_matched_mv">有匹配的 MV 可播放</string>
-    <string name="tv_mv_failed">MV 暂时无法载入</string>
+    <string name="tv_mv_failed">已找到视频，暂时无法播放</string>
+    <string name="tv_video_no_match">未找到匹配的视频</string>
+    <string name="tv_video_lookup_failed">暂时无法查询视频</string>
+    <string name="tv_audio_unavailable">这首歌的音频暂时不可用</string>
+    <string name="tv_retry_video">重试视频</string>
+    <string name="tv_audio_failed">播放失败，按播放键重试本曲</string>
+    <string name="tv_embed_title">暂时无法播放音频</string>
+    <string name="tv_signed_empty">原声需要签名，暂无备用音源</string>
+    <string name="tv_backup_timeout">读取备用音源超时</string>
+    <string name="tv_backup_mismatch">未找到与原曲匹配的备用音轨</string>
+    <string name="tv_backup_denied">备用音源不可用</string>
+    <string name="tv_backup_lookup">未能获取备用音源信息</string>
+    <string name="tv_backup_probe">备用音轨暂时无法读取</string>
+    <string name="tv_embed_offer">可尝试用 YouTube 播放原曲。当前播放队列会保留。</string>
+    <string name="tv_embed_open">打开 YouTube 播放器</string>
+    <string name="tv_embed_failed">YouTube 未能播放这首歌</string>
+    <string name="tv_embed_toggle">播放 / 暂停</string>
+    <string name="tv_embed_loading">正在载入 YouTube…</string>
 </resources>

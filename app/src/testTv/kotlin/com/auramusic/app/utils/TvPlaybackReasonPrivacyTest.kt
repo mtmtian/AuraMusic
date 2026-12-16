@@ -1,13 +1,9 @@
 package com.auramusic.app.utils
 
-import com.auramusic.innertube.models.ResponseContext
-import com.auramusic.innertube.models.Thumbnails
-import com.auramusic.innertube.models.YouTubeClient
 import com.auramusic.innertube.models.YouTubeClient.Companion.VISIONOS
 import com.auramusic.innertube.models.YouTubeClient.Companion.WEB_REMIX
-import com.auramusic.innertube.models.response.PlayerResponse
-import java.io.IOException
-import kotlinx.coroutines.runBlocking
+import com.auramusic.app.playback.TvAudioAction
+import com.auramusic.app.playback.tvAudioAction
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -15,6 +11,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import timber.log.Timber
+import kotlinx.coroutines.runBlocking
 
 /**
  * TV-008: the TV resolver must not pass upstream playability reasons on to logs or to the
@@ -36,55 +33,38 @@ class TvPlaybackReasonPrivacyTest {
 
     @Test
     fun errorMainResponseIsNeverBuiltAndEndsAsGeneralError() {
-        val built = mutableListOf<PlayerResponse>()
-        val failure = resolve(
-            player = { _, _, _ -> Result.success(response("ERROR", MAIN_REASON)) },
-            build = { response, _, _ ->
-                built += response
-                null
-            },
-        )
+        val transport = TvPlaybackGuardTransport().apply {
+            playerResponse = { _, _ -> tvPlaybackGuardResponse(TRACK, "ERROR", MAIN_REASON) }
+        }
+        val failure = runBlocking { transport.resolve(TRACK).exceptionOrNull()!! }
 
-        assertTrue("an ERROR response reached the stream builder", built.isEmpty())
-        assertEquals(TvPlaybackFailureReason.GENERAL_ERROR, (failure as TvPlaybackFailureException).reason)
+        assertTrue("an ERROR response reached signed URL resolution", transport.signedUrlCalls.isEmpty())
+        assertTrue("an ERROR response reached stream probes", transport.probes.isEmpty())
+        assertTrue("an ERROR response reached the independent lookup", transport.independentLookups.isEmpty())
+        assertEquals(TvAudioDenied.Reason.GENERAL_ERROR, (failure as TvAudioDenied).reason)
         assertReasonHidden(MAIN_REASON, failure)
     }
 
     @Test
-    fun reasonOfAnApprovedBackupWithoutStreamStaysOutOfTheFailure() {
-        val builtClients = mutableListOf<YouTubeClient>()
-        var mainRequests = 0
-        val failure = resolve(
-            player = { client, _, _ ->
-                when {
-                    client == WEB_REMIX -> {
-                        mainRequests++
-                        Result.failure(IOException("synthetic transport failure"))
-                    }
-                    client == VISIONOS -> Result.success(response("OK", BACKUP_REASON))
-                    else -> Result.success(response("ERROR", null))
+    fun reasonOfAnApprovedBackupWithoutAReadableStreamStaysOutOfTheFailure() {
+        val transport = TvPlaybackGuardTransport().apply {
+            playerResponse = { client, _ ->
+                when (client) {
+                    WEB_REMIX -> null
+                    VISIONOS -> tvPlaybackGuardResponse(TRACK, "OK", BACKUP_REASON, withDirectAudio = true)
+                    else -> tvPlaybackGuardResponse(TRACK, "ERROR")
                 }
-            },
-            build = { _, _, client ->
-                builtClients += client
-                null
-            },
-        )
+            }
+            status = { 404 }
+        }
+        val failure = runBlocking { transport.resolve(TRACK).exceptionOrNull()!! }
 
-        assertEquals(2, mainRequests)
-        assertEquals("the approved backup must reach the stream builder", listOf(VISIONOS), builtClients)
-        // No usable main response and no reason kept: TV ends in the plain no-stream failure,
-        // not a remote error built from the backup's reason.
+        assertEquals(2, transport.calls.count { it.client == WEB_REMIX })
+        assertTrue("the approved backup was not requested", transport.calls.any { it.client == VISIONOS })
+        assertTrue("the approved backup did not reach stream probing", transport.probes.isNotEmpty())
         assertEquals("unexpected failure: $failure", Exception::class.java, failure.javaClass)
         assertReasonHidden(BACKUP_REASON, failure)
-    }
-
-    private fun resolve(
-        player: suspend (YouTubeClient, String?, Boolean) -> Result<PlayerResponse>,
-        build: suspend (PlayerResponse, PlayerResponse?, YouTubeClient) -> YTPlayerUtils.PlaybackData?,
-    ): Throwable {
-        val result = runBlocking { YTPlayerUtils.resolvePlaybackData(TRACK, null, null, player, build) }
-        return requireNotNull(result.exceptionOrNull()) { "expected a playback failure" }
+        assertEquals(TvAudioAction.NORMAL, failure.tvAudioAction(TRACK))
     }
 
     private fun assertReasonHidden(reason: String, failure: Throwable) {
@@ -92,18 +72,6 @@ class TvPlaybackReasonPrivacyTest {
         assertFalse("reason in failure: $messages", messages.any { reason in it })
         assertFalse("reason in logs", synchronized(logged) { logged.any { reason in it } })
     }
-
-    private fun response(status: String, reason: String?) = PlayerResponse(
-        responseContext = ResponseContext(null, null),
-        playabilityStatus = PlayerResponse.PlayabilityStatus(status, reason),
-        playerConfig = null,
-        streamingData = null,
-        captions = null,
-        videoDetails = PlayerResponse.VideoDetails(
-            TRACK, "synthetic", null, "synthetic-channel", "60", null, null, Thumbnails(emptyList()),
-        ),
-        playbackTracking = null,
-    )
 
     private companion object {
         const val TRACK = "synthetic-track"

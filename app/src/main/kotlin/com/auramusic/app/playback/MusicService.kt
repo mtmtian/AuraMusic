@@ -8,6 +8,9 @@
 package com.auramusic.app.playback
 
 import android.app.Notification
+import com.auramusic.app.BuildConfig
+import com.auramusic.app.utils.TvEvidence
+import com.auramusic.app.utils.TvEvidence.Stage
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -108,8 +111,7 @@ import com.auramusic.app.constants.AudiobookPositionsKey
 import com.auramusic.app.constants.AudioQualityKey
 import com.auramusic.app.constants.AudioQuality
 import com.auramusic.app.utils.YTPlayerUtils
-import com.auramusic.app.utils.TvPlaybackErrorRoute
-import com.auramusic.app.utils.tvPlaybackErrorRoute
+import com.auramusic.app.utils.tvAudioStop
 import com.auramusic.app.sponsorblock.SponsorBlockManager
 import kotlinx.coroutines.flow.firstOrNull
 import okhttp3.OkHttpClient
@@ -268,6 +270,16 @@ import kotlin.time.Duration.Companion.seconds
 
 private const val INSTANT_SILENCE_SKIP_STEP_MS = 15_000L
 private const val INSTANT_SILENCE_SKIP_SETTLE_MS = 350L
+
+internal enum class TvAudioAction { NORMAL, IGNORE, STOP }
+
+// Media3 wraps resolver errors in a source error (often 2000). Never use
+// that code or provider text to infer whether a request may be repeated.
+internal fun Throwable.tvAudioAction(currentId: String?, isTv: Boolean = BuildConfig.FLAVOR_ui == "tv"): TvAudioAction {
+    if (!isTv) return TvAudioAction.NORMAL
+    val failure = tvAudioStop() ?: return TvAudioAction.NORMAL
+    return if (currentId == failure.mediaId) TvAudioAction.STOP else TvAudioAction.IGNORE
+}
 
 private data class SponsorBlockPreferences(
     val enabled: Boolean,
@@ -1900,22 +1912,28 @@ class MusicService :
         }
     }
 
+    /**
+     * [tagged] is true only for a queue that came through PlayerConnection.playQueue, which has already
+     * recorded the screen that started it. Any other caller (restore, alarm) replaces the queue without a tag.
+     */
     fun playQueue(
         queue: Queue,
         playWhenReady: Boolean = true,
+        tagged: Boolean = false,
     ) {
         if (!scope.isActive) scope = CoroutineScope(Dispatchers.Main) + Job()
-        
+
         // Safety Check : Ensuring player is initilized
         if (!playerInitialized.value) {
             Timber.tag(TAG).w("playQueue called before player initialization, queuing request")
             scope.launch {
                 playerInitialized.first { it }
-                playQueue(queue, playWhenReady)
+                playQueue(queue, playWhenReady, tagged)
             }
             return
         }
-        
+        if (!tagged) TvEvidence.untagged()
+
         // A real queue always displaces a guest video: the guest flag comes down here,
         // before the queue swap, so the transition handlers below treat the incoming
         // items as songs again.
@@ -2235,6 +2253,9 @@ class MusicService :
                     throw IllegalStateException("Radio returned no new recommendations")
                 }
                 if (radioItems.isNotEmpty()) {
+                    // The rest of the queue is replaced without a TvEvidence.play, so its picks keep no
+                    // origin. Only here, where items really change: a fetch that replaces nothing keeps it.
+                    TvEvidence.untagged()
                     val itemCount = player.mediaItemCount
 
                     if (itemCount > currentIndex + 1) {
@@ -2271,6 +2292,7 @@ class MusicService :
                                 .filterVideoSongs(dataStore.get(HideVideoSongsKey, false))
                             
                             if (radioItems.isNotEmpty() && player.currentMediaItem?.mediaId == currentMediaId) {
+                                TvEvidence.untagged()
                                 val itemCount = player.mediaItemCount
                                 if (itemCount > currentIndex + 1) {
                                     player.removeMediaItems(currentIndex + 1, itemCount)
@@ -2425,6 +2447,7 @@ class MusicService :
     fun playNext(items: List<MediaItem>) {
         // If queue is empty or player is idle, play immediately instead
         if (player.mediaItemCount == 0 || (player.playbackState == STATE_IDLE && !tvBuild)) {
+            TvEvidence.untagged()
             player.setMediaItems(items)
             player.prepare()
             // Don't start local playback if casting
@@ -2650,6 +2673,7 @@ class MusicService :
         }
         retireTvVideoWhenLeaving(mediaItem)
         if (guestVideoActive.value) {
+            TvEvidence.transition(null, true, null)
             // A guest video owns the player; none of the music-path bookkeeping (queue
             // paging, automix, cast) applies to it. The metadata still moves so anything
             // observing the session sees the video, the music track's scrobble window
@@ -2671,6 +2695,8 @@ class MusicService :
         // against the previous item while the next item's audio is already
         // playing, which shows a black video surface.
         currentMediaMetadata.value = mediaItem?.metadata
+        TvEvidence.transition(mediaItem?.mediaId, reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO ||
+            reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT, TvEvidence.itemOf(mediaItem?.metadata))
         runCatching { enqueueNextAutomixItemIfNeeded() }
 
         // Load SponsorBlock for audio-only playback here. In video mode the
@@ -3235,19 +3261,27 @@ class MusicService :
             if (period != null && player.currentTimeline.getIndexOfPeriod(period.periodUid) != player.currentPeriodIndex) return
         }
 
-        when (tvPlaybackErrorRoute(error, player.currentMediaItem?.mediaId, tvBuild)) {
-            TvPlaybackErrorRoute.STOP_CURRENT -> {
-                cancelTvRecovery()
-                player.pause()
+        // Check audio first even in a merged source. Restoring the audio
+        // source while playWhenReady is true would start another request.
+        when (error.tvAudioAction(player.currentMediaItem?.mediaId, tvBuild)) {
+            TvAudioAction.IGNORE -> return
+            TvAudioAction.STOP -> {
+                Timber.tag(TAG).w("TV audio stopped: %s", error.tvAudioStop()?.message)
+                handleFinalFailure()
                 return
             }
-            TvPlaybackErrorRoute.IGNORE -> return
-            TvPlaybackErrorRoute.NORMAL -> Unit
+            TvAudioAction.NORMAL -> Unit
         }
 
         currentTvVideo()?.let { attachment ->
+            if (BuildConfig.TV_ACCEPTANCE) {
+                TvEvidence.error(attachment.attempt, Stage.MERGED_ERROR, error.errorCode, getHttpResponseCode(error))
+            }
             removeTvVideo(attachment.mediaId)
             return
+        }
+        if (BuildConfig.TV_ACCEPTANCE) {
+            TvEvidence.error(TvEvidence.next(), Stage.PLAYER_ERROR, error.errorCode, getHttpResponseCode(error))
         }
 
         // An idle, failed player can still have playWhenReady=true. Only an
@@ -3276,9 +3310,8 @@ class MusicService :
         
         reportException(error)
 
-        // Check if this song has failed too many times
         if (mediaId != null && hasExceededRetryLimit(mediaId)) {
-            Timber.tag(TAG).w("Song $mediaId has exceeded retry limit, skipping")
+            Timber.tag(TAG).w("Song $mediaId has exceeded retry limit")
             markSongAsFailed(mediaId)
             handleFinalFailure()
             return
@@ -3358,14 +3391,7 @@ class MusicService :
             return
         }
 
-        // Final fallback
-        if (dataStore.get(AutoSkipNextOnErrorKey, true)) {
-            Timber.tag(TAG).d("Auto-skipping to next track due to unrecoverable error")
-            skipOnError()
-        } else {
-            Timber.tag(TAG).d("Stopping playback due to unrecoverable error")
-            stopOnError()
-        }
+        handleFinalFailure()
     }
 
     /**
@@ -3683,6 +3709,11 @@ class MusicService :
      * Handles final failure when all recovery attempts have been exhausted.
      */
     private fun handleFinalFailure() {
+        if (tvBuild) {
+            cancelTvRecovery()
+            stopOnError()
+            return
+        }
         if (dataStore.get(AutoSkipNextOnErrorKey, true)) {
             Timber.tag(TAG).d("All recovery attempts exhausted, auto-skipping to next track")
             skipOnError()
@@ -3841,7 +3872,7 @@ class MusicService :
                     .withRequestHeaders(entry.headers)
             }
 
-            val playbackData = runBlocking(Dispatchers.IO) {
+            val playbackData = runBlocking(Dispatchers.IO + TvEvidence.load(mediaId)) {
                 YTPlayerUtils.playerResponseForPlayback(
                     mediaId,
                     audioQuality = audioQuality,
@@ -3850,6 +3881,9 @@ class MusicService :
                 )
             }.getOrElse { throwable ->
                 when (throwable) {
+                    is com.auramusic.app.utils.TvSignedAudioUnavailable -> throw PlaybackException(
+                        throwable.message, throwable, PlaybackException.ERROR_CODE_REMOTE_ERROR
+                    )
                     is PlaybackException -> throw throwable
 
                     is java.net.ConnectException, is java.net.UnknownHostException -> {
@@ -4182,6 +4216,7 @@ class MusicService :
     )
 
     override fun onDestroy() {
+        TvEvidence.transition(null, true, null)
         isRunning = false
 
         try {
@@ -4542,6 +4577,7 @@ class MusicService :
     }
 
     private data class TvVideoAttachment(
+        val attempt: Int,
         val owner: ExoPlayer,
         val mediaId: String,
         val videoId: String,
@@ -4565,9 +4601,11 @@ class MusicService :
         mediaId: String,
         videoId: String,
         stream: com.auramusic.auravideo.AuraVideo.VideoStreamSource,
+        attempt: Int,
     ): Boolean {
         val target = player.currentMediaItem ?: return false
         if (guestVideoActive.value || isVideoMode || isAutomixing ||
+            player.playerError?.tvAudioStop()?.mediaId == mediaId ||
             target.mediaId != mediaId || player.playbackState == Player.STATE_ENDED
         ) return false
 
@@ -4581,14 +4619,15 @@ class MusicService :
         val audioItem = original.buildUpon().build()
         val audio = createMediaSourceFactory().createMediaSource(audioItem)
         val picture = ProgressiveMediaSource.Factory(
-            com.auramusic.app.video.VideoPlayerSupport.createDataSourceFactory(this),
+            com.auramusic.app.video.VideoPlayerSupport.createDataSourceFactory(this, attempt),
             ExtractorsFactory { arrayOf(MatroskaExtractor(), FragmentedMp4Extractor(), Mp4Extractor()) },
         ).createMediaSource(MediaItem.Builder().setUri(url).setMimeType(mimeType).build())
         val source = MergingMediaSource(true, false, audio, FilteringMediaSource(picture, C.TRACK_TYPE_VIDEO))
 
         secondaryPlayer?.let(::releaseAutomixWarmup)
-        tvVideoAttachment = TvVideoAttachment(player, mediaId, videoId, original, source.mediaItem)
+        tvVideoAttachment = TvVideoAttachment(attempt, player, mediaId, videoId, original, source.mediaItem)
         replaceTvQueueSource(player.currentMediaItemIndex, source)
+        TvEvidence.snapshot(attempt, Stage.ATTACHED, player)
         return true
     }
 
@@ -4615,6 +4654,7 @@ class MusicService :
             player.getMediaItemAt(it) === attachment.attachedItem
         } ?: return
         replaceTvQueueSource(index, createMediaSourceFactory().createMediaSource(attachment.originalAudio))
+        if (index == player.currentMediaItemIndex) TvEvidence.snapshot(attachment.attempt, Stage.AUDIO_RESTORED, player)
     }
 
     private fun replaceTvQueueSource(index: Int, source: MediaSource) {

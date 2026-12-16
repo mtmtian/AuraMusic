@@ -6,7 +6,7 @@
 package com.auramusic.app.ui.tv
 
 internal enum class TvContent { Video, Lyrics, Cover, Queue, Empty }
-internal enum class TvVideoAvailability { Unknown, Available, Ready, Unavailable, Failed }
+internal enum class TvVideoAvailability { Unknown, Available, Ready, Unavailable, Failed, LookupFailed }
 internal enum class TvLyricsAvailability { Unknown, Synced, Plain, None }
 
 internal data class TvTrackRequest(val mediaId: String?, val generation: Long)
@@ -41,7 +41,7 @@ internal data class TvPlayerFullscreenState(
             TvContent.Video -> true
             TvContent.Cover -> !presentation.resolvingCover
             TvContent.Lyrics -> presentation.manual == TvContent.Lyrics || !presentation.videoEnabled ||
-                presentation.video == TvVideoAvailability.Unavailable || presentation.video == TvVideoAvailability.Failed
+                presentation.video == TvVideoAvailability.Unavailable || presentation.videoFailed
             else -> false
         }
     }
@@ -58,6 +58,7 @@ internal data class TvPlayerPresentation(
     val lyricsGeneration: Int = 0,
 ) {
     val videoRequest get() = TvContentRequest(track, videoGeneration)
+    val videoFailed get() = video == TvVideoAvailability.Failed || video == TvVideoAvailability.LookupFailed
     val lyricsRequest get() = TvContentRequest(track, lyricsGeneration)
     val hasLyrics get() = lyrics == TvLyricsAvailability.Synced || lyrics == TvLyricsAvailability.Plain
     val resolvingCover get() = content == TvContent.Cover && manual != TvContent.Cover &&
@@ -98,10 +99,10 @@ internal data class TvPlayerPresentation(
     fun videoResult(request: TvContentRequest, result: TvVideoAvailability): TvPlayerPresentation {
         if (request != videoRequest || track.mediaId == null || !videoEnabled) return this
         val allowed = when (video) {
-            TvVideoAvailability.Unknown -> result == TvVideoAvailability.Available || result == TvVideoAvailability.Unavailable
+            TvVideoAvailability.Unknown -> result != TvVideoAvailability.Unknown && result != TvVideoAvailability.Ready
             TvVideoAvailability.Available -> result == TvVideoAvailability.Ready || result == TvVideoAvailability.Failed
             TvVideoAvailability.Ready -> result == TvVideoAvailability.Failed
-            TvVideoAvailability.Unavailable, TvVideoAvailability.Failed -> false
+            TvVideoAvailability.Unavailable, TvVideoAvailability.Failed, TvVideoAvailability.LookupFailed -> false
         }
         return if (allowed) copy(video = result) else this
     }
