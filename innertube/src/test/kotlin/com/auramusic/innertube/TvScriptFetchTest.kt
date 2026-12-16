@@ -28,8 +28,8 @@ import kotlin.concurrent.thread
  * servers on loopback sockets. TvScriptRequest.origin is the test seam that points the one allowed origin at
  * the server. Nothing leaves the machine. The scripts are the synthetic ones of resources/tvplayer.
  *
- * A request without the mark is the phone path, and keeps the plain exchange: redirects followed, the whole
- * body read.
+ * A request outside the TV lookup keeps the phone exchange. StreamInfo also fetches player resources
+ * without an explicit mark, so its TV lookups must supply the same limits.
  */
 class TvScriptFetchTest {
     private val videoId = "synthetic01"
@@ -479,6 +479,35 @@ class TvScriptFetchTest {
         assertEquals(other.origin + "/end", response.latestUrl())
         assertEquals(listOf("GET /start"), server.requests.toList())
         assertEquals(listOf("GET /end"), other.requests.toList())
+    }
+
+    @Test(timeout = 30_000) fun tvStreamInfoRejectsScriptRedirectBeforeFollowingIt() {
+        server.answer(scriptPath, 302, "", listOf("Location: ${other.origin}$scriptPath"))
+        other.answer(scriptPath, 200, playerBody)
+        val result = runCatching { TvLookup(Phase.STREAM_INFO).run { get(server.origin + scriptPath) } }
+        assertTrue(other.requests.toString(), other.requests.isEmpty())
+        assertTrue(result.exceptionOrNull() is TvStreamDenied)
+        assertEquals(listOf("GET $scriptPath"), server.requests.toList())
+    }
+
+    @Test(timeout = 30_000) fun tvStreamInfoLimitsBothPlayerResources() {
+        TvScriptRequest.scriptLimitBytes = 32
+        TvScriptRequest.iframeLimitBytes = 32
+        for (path in listOf(scriptPath, iframePath)) {
+            server.answer(path, 200, "x".repeat(33))
+            val failure = failureOf { TvLookup(Phase.STREAM_INFO).run { get(server.origin + path) } }
+            assertEquals(Cause.SIZE, noteOf(failure).cause)
+            assertQuiet(failure)
+        }
+    }
+
+    @Test(timeout = 30_000) fun tvStreamInfoChecksOriginBeforeSendingTheRequest() {
+        other.answer(scriptPath, 200, playerBody)
+        val result = runCatching { TvLookup(Phase.STREAM_INFO).run { get(other.origin + scriptPath) } }
+        assertTrue(other.requests.isEmpty())
+        assertEquals(Cause.SOURCE, noteOf(result.exceptionOrNull()!!).cause)
+        server.answer(scriptPath, 200, playerBody)
+        assertEquals(playerBody, TvLookup(Phase.STREAM_INFO).run { get(server.origin + scriptPath).responseBody() })
     }
 
     @Test(timeout = 30_000) fun anUnmarkedBaseJsInsideALookupIsExchangedAsToday() {

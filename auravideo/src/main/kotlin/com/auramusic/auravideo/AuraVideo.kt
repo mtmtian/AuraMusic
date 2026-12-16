@@ -3,6 +3,11 @@ package com.auramusic.auravideo
 import android.util.Log
 import com.auramusic.innertube.NewPipeExtractor
 import com.auramusic.innertube.YouTube
+import com.auramusic.innertube.YouTubePlayerHttpStatusException
+import com.auramusic.innertube.TvStreamDenied
+import com.auramusic.innertube.TvLookupIo
+import com.auramusic.innertube.TvLookupParseFailure
+import com.auramusic.innertube.TvLookupTimeout
 import com.auramusic.innertube.models.YouTubeClient.Companion.WEB_REMIX
 import com.auramusic.innertube.YouTube.SearchFilter
 import com.auramusic.innertube.models.SongItem
@@ -508,8 +513,21 @@ object AuraVideo {
         checkPicture: (suspend (String) -> Boolean)? = null,
         requireGuestAudio: Boolean = false,
     ): Result<VideoStreamSource> = runCatching {
-        val streamInfo = if (requireGuestAudio) NewPipeExtractor.tvGuestInfo(videoId)
-            else NewPipeExtractor.getStreamInfo(videoId)
+        val streamInfo = when {
+            requireGuestAudio -> NewPipeExtractor.tvGuestInfo(videoId)
+            requireMatchingId -> try {
+                NewPipeExtractor.tvGuestInfo(videoId)
+            } catch (_: TvStreamDenied) {
+                throw PlaybackDenied()
+            } catch (_: TvLookupIo) {
+                null
+            } catch (_: TvLookupParseFailure) {
+                null
+            } catch (_: TvLookupTimeout) {
+                null
+            }
+            else -> NewPipeExtractor.getStreamInfo(videoId)
+        }
 
         if (streamInfo != null) {
             val attempted = mutableSetOf<String>()
@@ -597,13 +615,15 @@ object AuraVideo {
         // Fall back to the older resolver, which includes the YouTube player API
         // fallback if NewPipe cannot extract stream info at all.
         val singleResult = getVideoStreamUrl(videoId, requireMatchingId = requireMatchingId)
-            .onFailure { if (it is IdentityMismatch || it is PlaybackDenied) throw it }.getOrNull()
+            .onFailure {
+                if (it is IdentityMismatch || it is PlaybackDenied || (requireMatchingId && it is CancellationException)) throw it
+            }.getOrNull()
             ?: throw Exception("No playable video stream found")
 
         check(checkPicture == null || checkPicture(singleResult.url)) { "No readable video stream" }
         VideoStreamSource.Single(singleResult.url, singleResult.mimeType)
     }.onFailure {
-        if (checkPicture != null && it is CancellationException) throw it
+        if ((checkPicture != null || requireMatchingId) && it is CancellationException) throw it
     }
 
     /**
@@ -616,10 +636,10 @@ object AuraVideo {
         codec: VideoCodec = currentPreferredCodec,
         requireMatchingId: Boolean = false,
     ): Result<VideoStreamResult> = runCatching {
-        val streamInfo = NewPipeExtractor.getStreamInfo(videoId)
+        // The strict video selection has already checked StreamInfo. Never repeat that lookup here.
+        val streamInfo = if (requireMatchingId) null else NewPipeExtractor.getStreamInfo(videoId)
         
         if (streamInfo != null) {
-            if (requireMatchingId && streamInfo.id != videoId) throw IdentityMismatch()
             val muxedVideoStreams = streamInfo.videoStreams // These have both video and audio
             val videoOnlyStreams = streamInfo.videoOnlyStreams // These are video only (no audio)
             
@@ -694,7 +714,13 @@ object AuraVideo {
 
         // Fallback to YouTube player API if NewPipe fails
         Log.d(TAG,"AuraVideo: NewPipe failed, trying YouTube player API")
-        val playerResponse = YouTube.player(videoId, client = WEB_REMIX).getOrThrow()
+        val playerResponse = if (requireMatchingId) {
+            try {
+                YouTube.tvPlayer(videoId, null, null)
+            } catch (_: YouTubePlayerHttpStatusException) {
+                throw PlaybackDenied()
+            }
+        } else YouTube.player(videoId, client = WEB_REMIX).getOrThrow()
         if (requireMatchingId && playerResponse.videoDetails?.videoId != videoId) throw IdentityMismatch()
         
         if (playerResponse.playabilityStatus.status != "OK") {
@@ -717,7 +743,8 @@ object AuraVideo {
             val bestFormat = findBestFormat(formats, quality, requireAudio = true, codec = codec)
             var url = bestFormat?.url
             if (url == null && bestFormat != null && needsDeobfuscation) {
-                url = NewPipeExtractor.getStreamUrl(bestFormat, videoId)
+                url = if (requireMatchingId) NewPipeExtractor.tvStreamUrl(bestFormat, videoId)
+                    else NewPipeExtractor.getStreamUrl(bestFormat, videoId)
             }
             if (url != null) {
                 Log.d(TAG,"AuraVideo: Using YouTube muxed format with height ${bestFormat?.height}")
@@ -733,7 +760,8 @@ object AuraVideo {
             val bestFormat = findBestFormat(formats, quality, requireAudio = false, codec = codec)
             var url = bestFormat?.url
             if (url == null && bestFormat != null && needsDeobfuscation) {
-                url = NewPipeExtractor.getStreamUrl(bestFormat, videoId)
+                url = if (requireMatchingId) NewPipeExtractor.tvStreamUrl(bestFormat, videoId)
+                    else NewPipeExtractor.getStreamUrl(bestFormat, videoId)
             }
             if (url != null) {
                 Log.d(TAG,"AuraVideo: Using YouTube adaptive format with height ${bestFormat?.height}")

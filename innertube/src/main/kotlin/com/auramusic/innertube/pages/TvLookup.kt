@@ -110,6 +110,8 @@ internal class TvLookup(private var phase: TvLookupNote.Phase) {
 
     fun at(value: TvLookupNote.Phase) { phase = value }
 
+    val isStreamInfo get() = phase == TvLookupNote.Phase.STREAM_INFO
+
     private fun latched() { refused?.let { throw it } }
 
     // No request after a refusal. None either once the caller has stopped waiting: runInterruptible

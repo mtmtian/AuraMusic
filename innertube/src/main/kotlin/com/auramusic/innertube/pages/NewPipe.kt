@@ -55,7 +55,7 @@ class NewPipeDownloaderImpl(
             }
             .build()
 
-    // The client of the two requests that TvPlayerScript marks: the same pool and settings, and no redirect.
+    // Both TV player resource paths use the same pool and settings, without redirects.
     private val scriptClient = client.newBuilder().followRedirects(false).followSslRedirects(false).build()
 
     @Throws(IOException::class, ReCaptchaException::class)
@@ -65,7 +65,8 @@ class NewPipeDownloaderImpl(
             ?: return if (mark == null) exchange(request, null) else exchangeScript(request, null, mark)
         lookup.beforeRequest()
         return try {
-            if (mark == null) exchange(request, lookup) else exchangeScript(request, lookup, mark)
+            val resource = mark ?: if (lookup.isStreamInfo) TvScriptRequest.forStreamInfo(request.url()) else null
+            if (resource == null) exchange(request, lookup) else exchangeScript(request, lookup, resource)
         } catch (e: IOException) {
             lookup.io(e)
             throw e
@@ -126,7 +127,7 @@ class NewPipeDownloaderImpl(
     }
 
     /**
-     * The two requests of TvPlayerScript, which carry its mark: the iframe resource and base.js. They go to one
+     * The two player resources of TvPlayerScript and TV StreamInfo: the iframe resource and base.js. They go to one
      * origin and nowhere else, follow no redirect, and are read up to a size limit and no further. What
      * [exchange] does for a lookup is done here too: the wire and the latching of a refusal, the 429, the
      * check of base.js. No URL, host or body goes into any message, and the response is closed on every path.

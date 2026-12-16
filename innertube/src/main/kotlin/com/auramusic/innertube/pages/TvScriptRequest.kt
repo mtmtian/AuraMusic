@@ -4,9 +4,9 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 /**
  * The mark of the two requests that TvPlayerScript makes: the iframe resource and base.js. The downloader
- * reads it from a thread-local that TvPlayerScript sets around its own download, so only those two requests
- * get the hardened exchange (one origin, no redirect, a size cap). Every other request, including the ones
- * that NewPipeExtractor makes for the phone path, carries no mark and keeps the plain exchange.
+ * reads it from a thread-local around its own download. TV StreamInfo also asks for the same resources
+ * through NewPipe's player manager. Those requests have no explicit mark and are identified by path.
+ * Phone requests have neither a TV lookup nor a mark.
  */
 internal object TvScriptRequest {
     enum class Kind { IFRAME, SCRIPT }
@@ -38,6 +38,15 @@ internal object TvScriptRequest {
 
     /** The mark of the request that this thread is making, or null for any other request. */
     fun current(): Mark? = current.get()
+
+    fun forStreamInfo(url: String): Mark? {
+        val path = url.toHttpUrlOrNull()?.encodedPath ?: return null
+        return when {
+            path == "/iframe_api" -> Mark(Kind.IFRAME, url, iframeLimitBytes)
+            path.endsWith("/base.js") -> Mark(Kind.SCRIPT, url, scriptLimitBytes)
+            else -> null
+        }
+    }
 
     /** Runs [block] with [mark] on this thread. The previous mark comes back, whatever [block] does. */
     fun <T> marking(mark: Mark, block: () -> T): T {
