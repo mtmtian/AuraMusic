@@ -14,7 +14,6 @@ import com.auramusic.innertube.TvStreamDenied
 import com.auramusic.innertube.TvLookupParseFailure
 import com.auramusic.innertube.TvLookupIo
 import com.auramusic.innertube.TvLookupNote
-import com.auramusic.innertube.TvStreamMismatch
 import com.auramusic.innertube.TvScriptLoad
 import com.auramusic.innertube.PoTokenProvider
 import com.auramusic.innertube.YouTubePlayerHttpStatusException
@@ -322,13 +321,7 @@ object YTPlayerUtils {
                 orderedClients.last() == MAIN_CLIENT -> TvEvidence.Order.MAIN_LAST
                 else -> TvEvidence.Order.GUEST_FIRST
             })
-            if (videoId.isBlank() || (!mainResponseId.isNullOrBlank() && mainResponseId != videoId)) {
-                throw TvAudioDenied(videoId, TvAudioDenied.Reason.MAIN_ID)
-            }
-            if (mainStatus == "OK" && mainResponseId.isNullOrBlank()) {
-                throw TvAudioDenied(videoId, TvAudioDenied.Reason.MAIN_ID)
-            }
-            tvAudioStatusDenialReason(mainStatus)?.let { throw TvAudioDenied(videoId, it) }
+            checkTvAudioResponse(videoId, mainPlayerResponse, main = true)
         }
 
         // A signed-only main leads, and when that turn runs out of its budget it has not failed, so it
@@ -369,15 +362,7 @@ object YTPlayerUtils {
             val responseStatus = response.playabilityStatus.status
             if (!tv) fallbackFailure = response.playabilityStatus.reason
             if (tv) {
-                val responseId = response.videoDetails?.videoId
-                if (!responseId.isNullOrBlank() && responseId != videoId &&
-                    (client == MAIN_CLIENT || responseStatus != "OK")
-                ) {
-                    throw TvAudioDenied(videoId, TvAudioDenied.Reason.MAIN_ID)
-                }
-                if (client == MAIN_CLIENT && responseStatus == "OK" && responseId.isNullOrBlank())
-                    throw TvAudioDenied(videoId, TvAudioDenied.Reason.MAIN_ID)
-                tvAudioStatusDenialReason(responseStatus)?.let { throw TvAudioDenied(videoId, it) }
+                checkTvAudioResponse(videoId, response, main = client == MAIN_CLIENT)
                 if (responseStatus == "ERROR") {
                     if (client == MAIN_CLIENT && response !== mainPlayerResponse) retriedMainGenericError = true
                     continue
@@ -387,20 +372,9 @@ object YTPlayerUtils {
             if (tv && client != MAIN_CLIENT && response.videoDetails?.videoId != videoId) continue
             val formats = response.streamingData?.adaptiveFormats.orEmpty()
             val preferred = findFormat(response, audioQuality, metered, mainFormat)
-            // An explicit false can confirm an alternate, but cannot itself
-            // serve as the original anchor for the rest of this response.
-            val candidates = when {
-                preferred != null -> {
-                    val direct = if (tv) tvAudioFallbacks(formats, preferred) else emptyList()
-                    // An approved same-track URL can play without a script lookup. Don't
-                    // spend the automatic selection budget on parsing when it is available.
-                    if (direct.isNotEmpty() && preferred.url.isNullOrBlank() &&
-                        !preferred.signatureCipher.isNullOrBlank() && audioQuality == AudioQuality.AUTO && !metered()
-                    ) direct + preferred else listOf(preferred) + direct
-                }
-                mainFormat != null -> tvAudioFallbacks(formats, mainFormat).filter { it.confirmedTvAlternateOf(mainFormat) }
-                else -> continue
-            }
+            val candidates = if (tv) tvAudioCandidates(formats, preferred, mainFormat, audioQuality, metered)
+                else listOfNotNull(preferred)
+            if (candidates.isEmpty()) continue
             val signedLeadTurn = signedLead && response === mainPlayerResponse && turnIndex == 0
             // This client's turn: the first candidate that resolves and passes its probes. A refusal
             // throws. Null means the client has nothing usable.
@@ -470,48 +444,11 @@ object YTPlayerUtils {
         // per resolution, only after all normal sources failed. Its URLs have
         // their own authorization and must not receive the music session token.
         if (mainFormat != null && mainPlayerResponse != null) {
-            val signed = mainPlayerResponse.hasOnlySignedOriginal(videoId)
-            // This is the last source. Allow a slow lookup only for a signed-only
-            // response, still inside the original end-to-end deadline.
-            var detail = "INDEPENDENT"
-            tvDailyObservation()?.enter(TvEvidence.Source.INDEPENDENT)
-            val backup = try {
-                val streams = withTimeoutOrNull(if (signed) 10_000L else 5_000L) { transport.streams(videoId) }
-                currentCoroutineContext().ensureActive()
-                val formats = mainPlayerResponse.streamingData?.adaptiveFormats.orEmpty()
-                val independent = tvAudioFallbacks(formats, mainFormat, streams.orEmpty())
-                TvEvidence.alternates(attempt, streams.orEmpty().size, independent.size)
-                tvDailyObservation()?.independentLookup(streams.orEmpty().size, independent.size)
-                for (alternative in independent) {
-                    buildPlaybackData(videoId, mainPlayerResponse, transport, null,
-                        audioConfig, videoDetails, playbackTracking, YouTubeClient.WEB, alternative, attempt)?.let { return it }
-                }
-                when {
-                    streams == null -> TvBackup.TIMEOUT
-                    streams.isEmpty() -> TvBackup.EMPTY
-                    independent.isEmpty() -> TvBackup.NO_MATCH
-                    else -> TvBackup.PROBE_FAILED
-                }
-            } catch (denied: TvStreamDenied) {
-                tvDailyObservation()?.refused(denied.kind, denied.note != null)
-                if (!signed && denied.kind == TvStreamDenied.Kind.CHALLENGE)
-                    throw TvAudioDenied(videoId, TvAudioDenied.Reason.LIMIT)
-                detail = "INDEPENDENT_${denied.kind.name}"
-                TvBackup.DENIED
-            } catch (_: TvLookupParseFailure) {
-                detail = "INDEPENDENT_PARSE"
-                TvBackup.LOOKUP_FAILED
-            } catch (_: TvStreamMismatch) {
-                TvBackup.NO_MATCH
-            } catch (_: SocketTimeoutException) {
-                TvBackup.TIMEOUT
-            } catch (_: IOException) {
-                TvBackup.LOOKUP_FAILED
-            }
-            currentCoroutineContext().ensureActive()
-            if (signed) throw TvSignedAudioUnavailable(videoId, backup,
-                backup != TvBackup.DENIED && mainPlayerResponse.canOfferTvEmbed(videoId), detail, !playlistId.isNullOrBlank(), mainParseFailed)
-            if (backup == TvBackup.DENIED) throw TvAudioDenied(videoId, TvAudioDenied.Reason.INDEPENDENT)
+            resolveTvBackup(videoId, mainPlayerResponse, mainFormat, transport, attempt,
+                !playlistId.isNullOrBlank(), mainParseFailed) { alternative ->
+                buildPlaybackData(videoId, mainPlayerResponse, transport, null,
+                    audioConfig, videoDetails, playbackTracking, YouTubeClient.WEB, alternative, attempt)
+            }?.let { return it }
         }
 
         if (tv && (mainStatus == "ERROR" || retriedMainGenericError)) {

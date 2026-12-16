@@ -5,6 +5,7 @@
 
 package com.auramusic.app.utils
 
+import com.auramusic.app.constants.AudioQuality
 import com.auramusic.innertube.TvStreamDenied
 import com.auramusic.innertube.models.YouTubeClient
 import com.auramusic.innertube.models.YouTubeClient.Companion.WEB_REMIX
@@ -40,7 +41,7 @@ internal fun tvAudioRequestDenied(id: String, client: YouTubeClient, kind: TvStr
         else -> TvAudioDenied.Reason.ALTERNATE
     })
 
-internal fun tvAudioStatusDenialReason(status: String?): TvAudioDenied.Reason? = when {
+private fun tvAudioStatusDenialReason(status: String?): TvAudioDenied.Reason? = when {
     status.isNullOrBlank() -> TvAudioDenied.Reason.EMPTY_STATUS
     status == "OK" || status == "ERROR" -> null
     status == "LOGIN_REQUIRED" -> TvAudioDenied.Reason.LOGIN_REQUIRED
@@ -119,4 +120,35 @@ internal fun tvAudioFallbacks(
         .sortedWith(compareByDescending<Format> { it.itag == preferred.itag }
             .thenBy { kotlin.math.abs(it.bitrate.toLong() - preferred.bitrate) })
         .toList()
+}
+
+// A guest can return a playable response for a different recording. Ignore that candidate in
+// the resolver. A refusal or a main response must never authorize another request for a different ID.
+internal fun checkTvAudioResponse(videoId: String, response: PlayerResponse, main: Boolean) {
+    val id = response.videoDetails?.videoId
+    val status = response.playabilityStatus.status
+    val mismatched = !id.isNullOrBlank() && id != videoId
+    if ((main && (videoId.isBlank() || (status == "OK" && id.isNullOrBlank()))) ||
+        (mismatched && (main || status != "OK"))
+    ) throw TvAudioDenied(videoId, TvAudioDenied.Reason.MAIN_ID)
+    tvAudioStatusDenialReason(status)?.let { throw TvAudioDenied(videoId, it) }
+}
+
+internal fun tvAudioCandidates(
+    formats: List<Format>,
+    preferred: Format?,
+    mainFormat: Format?,
+    audioQuality: AudioQuality,
+    metered: () -> Boolean,
+): List<Format> {
+    if (preferred == null) {
+        // A direct alternate can confirm a known original, never establish one by itself.
+        val original = mainFormat ?: return emptyList()
+        return tvAudioFallbacks(formats, original).filter { it.confirmedTvAlternateOf(original) }
+    }
+    val direct = tvAudioFallbacks(formats, preferred)
+    // For automatic selection prefer the direct same-track alternative to waiting on a script.
+    return if (direct.isNotEmpty() && preferred.url.isNullOrBlank() &&
+        !preferred.signatureCipher.isNullOrBlank() && audioQuality == AudioQuality.AUTO && !metered()
+    ) direct + preferred else listOf(preferred) + direct
 }
