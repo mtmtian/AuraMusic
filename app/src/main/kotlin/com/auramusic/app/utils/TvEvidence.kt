@@ -1,5 +1,7 @@
 package com.auramusic.app.utils
 
+import com.auramusic.app.utils.TvEvidence.Stage
+import kotlinx.coroutines.currentCoroutineContext
 import android.util.Log
 import androidx.media3.common.Player
 import com.auramusic.app.BuildConfig
@@ -412,4 +414,12 @@ internal object TvEvidence {
     fun drawn(n: Int, hour: Int, mode: Mode, systemDark: Boolean, dark: Boolean, light: Int) = write(n) {
         "stage=DRAW hour=$hour mode=${mode.name} systemDark=$systemDark dark=$dark bgMilli=$light"
     }
+}
+
+internal suspend fun tvDailyObservation() = currentCoroutineContext()[PlayerObservation] as? TvEvidence.Daily
+
+/** The AuraTvCheck event plus the anonymous projector line for the same stage. */
+internal suspend fun observeTvPlayback(attempt: Int, stage: Stage, code: Int = 0) {
+    TvEvidence.event(attempt, stage, code)
+    tvDailyObservation()?.stage(stage, code)
 }

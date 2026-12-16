@@ -17,7 +17,6 @@ import com.auramusic.innertube.TvLookupNote
 import com.auramusic.innertube.TvStreamMismatch
 import com.auramusic.innertube.TvScriptLoad
 import com.auramusic.innertube.PoTokenProvider
-import com.auramusic.innertube.PlayerObservation
 import com.auramusic.innertube.YouTubePlayerHttpStatusException
 import com.auramusic.innertube.YouTube
 import com.auramusic.innertube.models.YouTubeClient
@@ -32,22 +31,10 @@ import com.auramusic.innertube.models.response.PlayerResponse
 import com.auramusic.innertube.models.response.PlayerResponse.StreamingData.Format
 import com.auramusic.app.constants.AudioQuality
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.async
-import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.selects.select
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
-import kotlin.coroutines.AbstractCoroutineContextElement
-import kotlin.coroutines.ContinuationInterceptor
-import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.runInterruptible
@@ -66,114 +53,6 @@ internal fun shouldUseSlowUrlFallback(
     signatureCipher: String?,
 ): Boolean = clientName != mainClientName || !signatureCipher.isNullOrBlank()
 
-internal fun tvCanRecoverAudio(requestedId: String, responseId: String?, status: String?) =
-    requestedId.isNotBlank() && requestedId == responseId && status == "OK"
-
-internal enum class TvBackup { EMPTY, TIMEOUT, NO_MATCH, DENIED, LOOKUP_FAILED, PROBE_FAILED }
-
-// The original and the independent source are separate facts. Never include
-// identifiers or provider exception text in the playback error message.
-internal sealed class TvAudioStop(val mediaId: String, message: String) : IOException(message)
-
-internal fun Throwable.tvAudioStop() =
-    generateSequence(this) { it.cause }.take(10).filterIsInstance<TvAudioStop>().firstOrNull()
-
-internal class TvAudioDenied(id: String, val reason: Reason) : TvAudioStop(id, "TV audio unavailable (${reason.name})") {
-    enum class Reason {
-        MAIN_STATUS, MAIN_ID, MAIN_HTTP, MAIN_LOOKUP, ALTERNATE, INDEPENDENT, LIMIT,
-        LOGIN_REQUIRED, UNPLAYABLE, AGE_CHECK_REQUIRED, CONTENT_CHECK_REQUIRED,
-        EMPTY_STATUS, UNKNOWN_STATUS, GENERAL_ERROR,
-    }
-}
-
-private fun tvAudioRequestDenied(id: String, client: YouTubeClient, kind: TvStreamDenied.Kind) =
-    TvAudioDenied(id, when {
-        kind == TvStreamDenied.Kind.CHALLENGE -> TvAudioDenied.Reason.LIMIT
-        client == YouTubeClient.WEB_REMIX -> TvAudioDenied.Reason.MAIN_HTTP
-        else -> TvAudioDenied.Reason.ALTERNATE
-    })
-
-private fun tvAudioStatusDenialReason(status: String?): TvAudioDenied.Reason? = when {
-    status.isNullOrBlank() -> TvAudioDenied.Reason.EMPTY_STATUS
-    status == "OK" || status == "ERROR" -> null
-    status == "LOGIN_REQUIRED" -> TvAudioDenied.Reason.LOGIN_REQUIRED
-    status == "UNPLAYABLE" -> TvAudioDenied.Reason.UNPLAYABLE
-    status == "AGE_CHECK_REQUIRED" -> TvAudioDenied.Reason.AGE_CHECK_REQUIRED
-    status == "CONTENT_CHECK_REQUIRED" -> TvAudioDenied.Reason.CONTENT_CHECK_REQUIRED
-    else -> TvAudioDenied.Reason.UNKNOWN_STATUS
-}
-
-internal class TvSignedAudioUnavailable(
-    mediaId: String,
-    val backup: TvBackup,
-    val offerEmbed: Boolean,
-    detail: String,
-    hasPlaylist: Boolean,
-    parseFailed: Boolean,
-) : TvAudioStop(mediaId, "No readable signed audio (backup=${backup.name} detail=$detail playlist=$hasPlaylist parse=$parseFailed)")
-
-internal fun Throwable.tvSignedAudioFailure() = tvAudioStop() as? TvSignedAudioUnavailable
-
-internal fun Throwable.tvSignedAudioId(): String? = tvSignedAudioFailure()?.mediaId
-
-internal fun PlayerResponse.canOfferTvEmbed(id: String): Boolean =
-    playabilityStatus.playableInEmbed == true && id.matches(Regex("[A-Za-z0-9_-]{11}")) &&
-        hasOnlySignedOriginal(id)
-
-private fun PlayerResponse.hasOnlySignedOriginal(id: String): Boolean {
-    if (!tvCanRecoverAudio(id, videoDetails?.videoId, playabilityStatus.status)) return false
-    val audio = streamingData?.adaptiveFormats.orEmpty().filter { it.isAudio && it.isOriginal }
-    if (streamingData?.adaptiveFormats.orEmpty().any { candidate ->
-            audio.any { candidate.confirmedTvAlternateOf(it) }
-        }) return false
-    return audio.isNotEmpty() && audio.all {
-        it.url.isNullOrBlank() && (!it.signatureCipher.isNullOrBlank() || !it.cipher.isNullOrBlank())
-    }
-}
-
-private fun Format.sameRecordingAs(other: Format) =
-    isAudio && isOriginal && mimeType.startsWith("audio/", ignoreCase = true) && audioTrack?.id == other.audioTrack?.id
-
-// false rules out automatic dubbing, but doesn't establish the original by
-// itself. Require a previously accepted original track with an explicit ID.
-internal fun Format.confirmedTvAlternateOf(original: Format): Boolean {
-    val track = audioTrack ?: return false
-    return track.isAutoDubbed == false && !track.id.isNullOrBlank() &&
-        original.isAudio && original.isOriginal && original.mimeType.startsWith("audio/", ignoreCase = true) &&
-        track.id == original.audioTrack?.id && isAudio && mimeType.startsWith("audio/", ignoreCase = true) &&
-        url?.toHttpUrlOrNull()?.isHttps == true
-}
-
-private fun Format.matchesRepresentation(other: Format): Boolean {
-    if (itag != other.itag || !sameRecordingAs(other)) return false
-    if (contentLength == null || contentLength != other.contentLength) return false
-    if (!mimeType.substringBefore(';').trim().equals(other.mimeType.substringBefore(';').trim(), ignoreCase = true)) return false
-    val codec = other.mimeType.substringAfter("codecs=", "").trim().trim('"')
-    if (codec.isNotEmpty() && codec != mimeType.substringAfter("codecs=", "").trim().trim('"')) return false
-    if (other.audioSampleRate != null && audioSampleRate != other.audioSampleRate) return false
-    if (other.audioChannels != null && audioChannels != other.audioChannels) return false
-    return other.lastModified == null || lastModified == null || lastModified == other.lastModified
-}
-
-internal fun tvAudioFallbacks(
-    formats: List<Format>,
-    preferred: Format,
-    streams: List<Format>? = null,
-): List<Format> {
-    return (streams ?: formats).asSequence()
-        .filter { it.sameRecordingAs(preferred) && it.url?.toHttpUrlOrNull()?.isHttps == true ||
-            streams == null && it.confirmedTvAlternateOf(preferred) }
-        .filter { candidate ->
-            if (streams == null) candidate.url != preferred.url
-            else formats.none { it.url == candidate.url } &&
-                formats.singleOrNull { candidate.matchesRepresentation(it) } != null
-        }
-        .distinctBy { it.url }
-        .sortedWith(compareByDescending<Format> { it.itag == preferred.itag }
-            .thenBy { kotlin.math.abs(it.bitrate.toLong() - preferred.bitrate) })
-        .toList()
-}
-
 object YTPlayerUtils {
     private const val logTag = "YTPlayerUtils"
 
@@ -184,27 +63,6 @@ object YTPlayerUtils {
      */
     private const val STREAM_RESOLUTION_TIMEOUT_MS = 30_000L
     private const val TV_PROBE_TIMEOUT_MS = 2_500L
-    private const val TV_SIGNED_LOOKUP_TIMEOUT_MS = 4_000L
-
-    /**
-     * Everything a signed-in main does in a turn it leads only through its signed shape: the
-     * signature lookup, the streaming PO token and both probes. The guests behind it served
-     * such songs first before that turn existed, so the turn may cost them this much at most,
-     * plus only a signature lookup that waited for the player script (TV_SCRIPT_LOAD_WAIT_MS).
-     */
-    private const val SIGNED_LEAD_BUDGET_MS = 5_000L
-
-    /**
-     * How long a signed main's leading turn may still wait for the player script past
-     * TV_SIGNED_LOOKUP_TIMEOUT_MS. A lookup that needs the script fetches it on its own thread (iframe
-     * and base.js), then it is evaluated once per process. On the projector the cap fell while the
-     * evaluation still ran (r4b), then while the lookup was still loading with no evaluation yet (r5):
-     * main gave up and a guest's refusal ended the song, and the cap's cancellation dropped any fetch.
-     * The evaluation is shared, so the window runs from its start and a play that comes during it only
-     * waits for what is left of it; a fetch is the lookup's own, so the window runs from that lookup's ask.
-     */
-    private const val TV_SCRIPT_LOAD_WAIT_MS = 18_000L
-
     private val httpClient by lazy {
         OkHttpClient.Builder()
             .proxy(YouTube.proxy)
@@ -236,17 +94,17 @@ object YTPlayerUtils {
                 } catch (rejection: YouTubePlayerHttpStatusException) {
                     throw rejection
                 } catch (stop: TvStreamDenied) {
-                    daily()?.refused(stop.kind, note = false)
+                    tvDailyObservation()?.refused(stop.kind, note = false)
                     throw tvAudioRequestDenied(id, client, stop.kind)
                 } catch (cancel: CancellationException) {
                     throw cancel
                 } catch (_: SocketTimeoutException) {
                     return null
                 } catch (error: IOException) {
-                    daily()?.unreadable(error)
+                    tvDailyObservation()?.unreadable(error)
                     return null
                 } catch (error: Exception) {
-                    daily()?.unreadable(error)
+                    tvDailyObservation()?.unreadable(error)
                     return null
                 }
             }
@@ -329,14 +187,6 @@ object YTPlayerUtils {
 
     private class PlaybackDenied(reason: String?) : IOException(reason ?: "Playback unavailable")
 
-    private suspend fun daily() = currentCoroutineContext()[PlayerObservation] as? TvEvidence.Daily
-
-    /** The AuraTvCheck event plus the anonymous projector line for the same stage. */
-    private suspend fun observe(attempt: Int, stage: Stage, code: Int = 0) {
-        TvEvidence.event(attempt, stage, code)
-        daily()?.stage(stage, code)
-    }
-
     internal suspend fun resolveAudio(
         videoId: String,
         playlistId: String?,
@@ -354,7 +204,7 @@ object YTPlayerUtils {
             currentCoroutineContext().ensureActive()
             resolved.onFailure { if (it is CancellationException) throw it }
         } ?: Result.failure(SocketTimeoutException("Stream resolution timed out"))
-        daily()?.finish(result.exceptionOrNull())
+        tvDailyObservation()?.finish(result.exceptionOrNull())
         return result.onFailure {
             TvEvidence.event(attempt, when (it) {
                 is SocketTimeoutException -> Stage.DEADLINE
@@ -391,17 +241,17 @@ object YTPlayerUtils {
             Timber.tag(logTag).d("Obtained PO token for MAIN_CLIENT (length=${mainClientPoToken.length})")
         }
 
-        daily()?.enter(TvEvidence.Source.MAIN)
+        tvDailyObservation()?.enter(TvEvidence.Source.MAIN)
         suspend fun requestPlayer(client: YouTubeClient, token: String?, login: Boolean) = try {
             transport.player(videoId, playlistId, client, token, login)
         } catch (rejection: YouTubePlayerHttpStatusException) {
             if (!tv) throw rejection
-            daily()?.refused(rejection.rejection.streamKind, note = false)
+            tvDailyObservation()?.refused(rejection.rejection.streamKind, note = false)
             throw tvAudioRequestDenied(videoId, client, rejection.rejection.streamKind)
         }
 
         val mainPlayerResponse = requestPlayer(MAIN_CLIENT, mainClientPoToken, login = true)
-        daily()?.main(mainPlayerResponse)
+        tvDailyObservation()?.main(mainPlayerResponse)
         val mainStatus = mainPlayerResponse?.playabilityStatus?.status
         val mainResponseId = mainPlayerResponse?.videoDetails?.videoId
         val mainMetadata = mainPlayerResponse?.takeIf { !tv || it.playabilityStatus.status == "OK" }
@@ -467,7 +317,7 @@ object YTPlayerUtils {
         ))
 
         if (tv && mainPlayerResponse != null) {
-            daily()?.mainAudio(mainPlayerResponse, mainFormat, mainAlternates.size, when {
+            tvDailyObservation()?.mainAudio(mainPlayerResponse, mainFormat, mainAlternates.size, when {
                 orderedClients.first() == MAIN_CLIENT -> TvEvidence.Order.MAIN_FIRST
                 orderedClients.last() == MAIN_CLIENT -> TvEvidence.Order.MAIN_LAST
                 else -> TvEvidence.Order.GUEST_FIRST
@@ -499,7 +349,7 @@ object YTPlayerUtils {
                 Timber.tag(logTag).d("Skipping client ${client.clientName} - requires login but user is not logged in")
                 continue
             }
-            daily()?.enter(streamSources.getValue(client))
+            tvDailyObservation()?.enter(streamSources.getValue(client))
 
             val response = if (client == MAIN_CLIENT && mainPlayerResponse != null) {
                 mainPlayerResponse
@@ -508,12 +358,12 @@ object YTPlayerUtils {
                 val clientPoToken = if (client.useWebPoTokens) mainClientPoToken else null
                 requestPlayer(client, clientPoToken, login = client == MAIN_CLIENT)
                     ?: run {
-                        daily()?.answered(videoId, null)
+                        tvDailyObservation()?.answered(videoId, null)
                         Timber.tag(logTag).d("Skipping client ${client.clientName} - player response failed")
                         continue
                     }
             }
-            daily()?.answered(videoId, response)
+            tvDailyObservation()?.answered(videoId, response)
             if (response === mainPlayerResponse) TvEvidence.event(attempt, Stage.REUSED_MAIN)
             else TvEvidence.response(attempt, Stage.SECONDARY, response.videoDetails?.videoId == videoId, response, mainFormat)
             val responseStatus = response.playabilityStatus.status
@@ -558,7 +408,7 @@ object YTPlayerUtils {
                 for (candidate in candidates) {
                     val candidateStage = if (candidate === preferred) Stage.PRIMARY else Stage.ALTERNATE
                     TvEvidence.event(attempt, candidateStage)
-                    daily()?.candidate(candidateStage, candidate)
+                    tvDailyObservation()?.candidate(candidateStage, candidate)
                     try {
                         val selectedMetadata = if (tv && mainStatus == "ERROR") response else null
                         buildPlaybackData(videoId, response, transport, poTokenProvider,
@@ -567,10 +417,10 @@ object YTPlayerUtils {
                             selectedMetadata?.playbackTracking ?: playbackTracking,
                             client, candidate, attempt)?.let { return it }
                     } catch (failure: TvLookupParseFailure) {
-                        daily()?.lookup(TvEvidence.Lookup.PARSE, failure.note)
+                        tvDailyObservation()?.lookup(TvEvidence.Lookup.PARSE, failure.note)
                         if (response === mainPlayerResponse) mainParseFailed = true
                     } catch (failure: TvLookupIo) {
-                        daily()?.lookup(TvEvidence.Lookup.IO, failure.note)
+                        tvDailyObservation()?.lookup(TvEvidence.Lookup.IO, failure.note)
                         // Keep the established order on transport failure only.
                     } catch (denied: TvStreamDenied) {
                         // An absent player script, or a server error on it, says nothing about the song
@@ -582,10 +432,10 @@ object YTPlayerUtils {
                             else -> null
                         }
                         if (script != null && signedLeadTurn) {
-                            daily()?.lookup(script)
+                            tvDailyObservation()?.lookup(script)
                             continue
                         }
-                        daily()?.refused(denied.kind, denied.note != null)
+                        tvDailyObservation()?.refused(denied.kind, denied.note != null)
                         if (denied.note == null && denied.kind == TvStreamDenied.Kind.CHALLENGE)
                             throw TvAudioDenied(videoId, TvAudioDenied.Reason.LIMIT)
                         if (denied.note != null) {
@@ -606,9 +456,9 @@ object YTPlayerUtils {
                 // When it runs out, main has not refused and the guests keep the order they had.
                 // Cancellation and the resolution deadline pass through, because the budget only
                 // answers for its own expiry.
-                val turn = leadTurn { firstUsable() }
+                val turn = TvAudioTiming.leadTurn { firstUsable() }
                 if (turn == null) {
-                    observe(attempt, Stage.LEAD_TIMEOUT)
+                    observeTvPlayback(attempt, Stage.LEAD_TIMEOUT)
                     leadTimedOut = true
                 }
                 turn?.played
@@ -624,14 +474,14 @@ object YTPlayerUtils {
             // This is the last source. Allow a slow lookup only for a signed-only
             // response, still inside the original end-to-end deadline.
             var detail = "INDEPENDENT"
-            daily()?.enter(TvEvidence.Source.INDEPENDENT)
+            tvDailyObservation()?.enter(TvEvidence.Source.INDEPENDENT)
             val backup = try {
                 val streams = withTimeoutOrNull(if (signed) 10_000L else 5_000L) { transport.streams(videoId) }
                 currentCoroutineContext().ensureActive()
                 val formats = mainPlayerResponse.streamingData?.adaptiveFormats.orEmpty()
                 val independent = tvAudioFallbacks(formats, mainFormat, streams.orEmpty())
                 TvEvidence.alternates(attempt, streams.orEmpty().size, independent.size)
-                daily()?.independentLookup(streams.orEmpty().size, independent.size)
+                tvDailyObservation()?.independentLookup(streams.orEmpty().size, independent.size)
                 for (alternative in independent) {
                     buildPlaybackData(videoId, mainPlayerResponse, transport, null,
                         audioConfig, videoDetails, playbackTracking, YouTubeClient.WEB, alternative, attempt)?.let { return it }
@@ -643,7 +493,7 @@ object YTPlayerUtils {
                     else -> TvBackup.PROBE_FAILED
                 }
             } catch (denied: TvStreamDenied) {
-                daily()?.refused(denied.kind, denied.note != null)
+                tvDailyObservation()?.refused(denied.kind, denied.note != null)
                 if (!signed && denied.kind == TvStreamDenied.Kind.CHALLENGE)
                     throw TvAudioDenied(videoId, TvAudioDenied.Reason.LIMIT)
                 detail = "INDEPENDENT_${denied.kind.name}"
@@ -665,173 +515,16 @@ object YTPlayerUtils {
         }
 
         if (tv && (mainStatus == "ERROR" || retriedMainGenericError)) {
-            daily()?.enter(TvEvidence.Source.MAIN)
+            tvDailyObservation()?.enter(TvEvidence.Source.MAIN)
             throw TvAudioDenied(videoId, TvAudioDenied.Reason.GENERAL_ERROR)
         }
-        daily()?.enter(null)
+        tvDailyObservation()?.enter(null)
         val errorReason = fallbackFailure ?: mainPlayerResponse?.playabilityStatus?.reason
         if (mainPlayerResponse?.playabilityStatus?.status != "OK" && errorReason != null) {
             throw PlaybackDenied(errorReason)
         }
-        observe(attempt, Stage.EXHAUSTED)
+        observeTvPlayback(attempt, Stage.EXHAUSTED)
         throw Exception("Could not find stream url")
-    }
-
-    /** What a budgeted turn produced. A null in its place can then only mean that the budget ran out. */
-    private class LeadTurn(val played: PlaybackData?)
-
-    private const val NANOS_PER_MILLI = 1_000_000L
-
-    /**
-     * The end of a signed main's leading turn, SIGNED_LEAD_BUDGET_MS after it began. tvSignedUrl holds it
-     * while its lookup runs. A lookup that waited for the player script (its load) gives the turn its
-     * whole time back on release, so the streaming token and both probes keep what a warm lookup would
-     * have left them; any other lookup counts as before. A signed lead starts with its only lookup
-     * (no direct alternates), so holding cannot pause the budget again later. Every change wakes leadTurn.
-     */
-    private class LeadBudget : AbstractCoroutineContextElement(LeadBudget) {
-        companion object Key : CoroutineContext.Key<LeadBudget>
-
-        private var endsAt = System.nanoTime() + SIGNED_LEAD_BUDGET_MS * NANOS_PER_MILLI
-        private var held = false
-        val changed = Channel<Unit>(Channel.CONFLATED)
-
-        /** Milliseconds left, rounded up. Null while held. */
-        @Synchronized fun leftMillis(): Long? =
-            if (held) null else (endsAt - System.nanoTime() + NANOS_PER_MILLI - 1) / NANOS_PER_MILLI
-
-        @Synchronized fun hold() {
-            held = true
-            changed.trySend(Unit)
-        }
-
-        @Synchronized fun release(creditNanos: Long) {
-            endsAt += creditNanos
-            held = false
-            changed.trySend(Unit)
-        }
-    }
-
-    /** [turn] under a LeadBudget. Null when the budget ran out first; a failure of the turn is thrown. */
-    private suspend fun leadTurn(turn: suspend () -> PlaybackData?): LeadTurn? = coroutineScope {
-        val budget = LeadBudget()
-        val work = async(budget) { LeadTurn(turn()) }
-        while (!work.isCompleted) {
-            val left = budget.leftMillis()
-            if (left != null && left <= 0) break
-            val next: suspend () -> Unit = {
-                select {
-                    work.onJoin {}
-                    budget.changed.onReceive {}
-                }
-            }
-            if (left == null) next() else withTimeoutOrNull(left) { next() }
-        }
-        if (work.isCompleted) {
-            work.await()
-        } else {
-            work.cancel()
-            null
-        }
-    }
-
-    // TV signature lookups run outside the caller's Job. Script parsing and a stalled socket read
-    // ignore interruption, so a lookup awaited in place holds its turn until that work ends.
-    private val tvLookups by lazy { CoroutineScope(SupervisorJob() + Dispatchers.IO) }
-
-    // A delayed cap observation must not move the deadline past the original ask plus 22 seconds.
-    private fun evaluationWaitMillis(load: TvScriptLoad, sinceAsked: Long) = minOf(
-        TV_SCRIPT_LOAD_WAIT_MS - load.stepMillis.coerceAtLeast(0L),
-        TV_SIGNED_LOOKUP_TIMEOUT_MS + TV_SCRIPT_LOAD_WAIT_MS - sinceAsked,
-    )
-
-    /**
-     * A TV signature lookup under a hard cap. The caller stops waiting at the cap, on its own
-     * cancellation and at the deadline. The abandoned lookup is cancelled and never joined, and
-     * whatever it produces later is dropped. A lookup that ends in time returns or throws as before.
-     *
-     * In a signed main's leading turn only, a lookup still running at the cap while the player script
-     * is loading (being fetched by a lookup, or evaluated) is most likely waiting for that load, and the
-     * guests behind main may refuse the song. The turn waits on for it, TV_SCRIPT_LOAD_WAIT_MS from the
-     * start of the evaluation when one runs, else from this lookup's ask (if that window ends with an
-     * evaluation running, on from its start, up to cap + window after the ask), and its budget does not count
-     * such a lookup at all (LeadBudget). Waiting keeps this lookup, and so its own fetch, going; the cap
-     * would have cancelled it and dropped what it fetched.
-     *
-     * Every lookup that runs past the cap leaves a SCRIPT_LOAD line, and one that waited another when the
-     * wait ends: where the load was, in closed values and counts only.
-     */
-    private suspend fun tvSignedUrl(
-        transport: AudioTransport, format: Format, videoId: String, response: PlayerResponse, attempt: Int,
-    ): String? {
-        // The caller's context without its Job and dispatcher, so the diagnostics element stays in reach.
-        val caller = currentCoroutineContext().minusKey(Job).minusKey(ContinuationInterceptor)
-        val asked = System.nanoTime()
-        // When the lookup itself began to run, 0 before: the queue of the IO threads, for the diagnostics.
-        val began = java.util.concurrent.atomic.AtomicLong()
-        val lookup = tvLookups.async(caller) {
-            began.set(System.nanoTime())
-            transport.signedUrl(format, videoId, response)
-        }
-        val lead = currentCoroutineContext()[LeadBudget]
-        lead?.hold()
-        var waited = false
-        fun sinceAsked() = (System.nanoTime() - asked) / NANOS_PER_MILLI
-        suspend fun note(at: TvEvidence.ScriptAt, load: TvScriptLoad?) = daily()?.scriptLoad(at, lead != null,
-            lookup.isCompleted, sinceAsked(), began.get().takeIf { it != 0L }?.let { (it - asked) / NANOS_PER_MILLI }, load)
-        try {
-            withTimeoutOrNull(TV_SIGNED_LOOKUP_TIMEOUT_MS) { lookup.join() }
-            if (!lookup.isCompleted) {
-                val seen = transport.playerScriptLoad()
-                note(TvEvidence.ScriptAt.CAP, seen)
-                val load = seen?.takeIf { it.step.running }
-                val wait = when {
-                    lead == null || load == null -> 0L
-                    load.step == TvScriptLoad.Step.EVAL -> evaluationWaitMillis(load, sinceAsked())
-                    else -> TV_SCRIPT_LOAD_WAIT_MS - sinceAsked()
-                }
-                if (wait > 0) {
-                    observe(attempt, Stage.SCRIPT_WAIT)
-                    waited = true
-                    withTimeoutOrNull(wait) { lookup.join() }
-                    // When the fetch's window ends while an evaluation runs (this lookup's own, or one it will join),
-                    // wait on for that evaluation as if it had been running at the cap: 18 s from its start, never
-                    // past cap + window from the ask.
-                    if (!lookup.isCompleted && load?.step != TvScriptLoad.Step.EVAL) {
-                        val more = transport.playerScriptLoad()?.takeIf { it.step == TvScriptLoad.Step.EVAL }?.let {
-                            evaluationWaitMillis(it, sinceAsked())
-                        } ?: 0L
-                        if (more > 0) withTimeoutOrNull(more) { lookup.join() }
-                    }
-                    note(TvEvidence.ScriptAt.END, transport.playerScriptLoad())
-                }
-            }
-            return if (lookup.isCompleted) lookup.await() else null
-        } finally {
-            lookup.cancel()
-            lead?.release(if (waited) System.nanoTime() - asked else 0L)
-        }
-    }
-
-    // WebViewPoTokenProvider takes any TimeoutCancellationException for its own 12 s cap: it closes
-    // its WebView and backs off from minting for 60 s. The resolution deadline cancels with one, and
-    // so does any caller's withTimeout. On TV the call runs in its own Job, so a caller that stops waiting,
-    // for whatever reason, ends it with a plain cancellation, as a track change does. A provider
-    // that stops when cancelled has finished before the caller moves on; one that does not is
-    // waited for at most TV_TOKEN_STOP_GRACE_MS and its late answer is dropped.
-    private val tvTokenCalls by lazy { CoroutineScope(SupervisorJob()) }
-    private const val TV_TOKEN_STOP_GRACE_MS = 250L
-
-    private suspend fun tvStreamingToken(provider: PoTokenProvider, videoId: String): String? {
-        val call = tvTokenCalls.async(currentCoroutineContext().minusKey(Job)) { provider.getStreamingPoToken(videoId) }
-        try {
-            return call.await()
-        } finally {
-            if (!call.isCompleted) {
-                call.cancel()
-                withContext(NonCancellable) { withTimeoutOrNull(TV_TOKEN_STOP_GRACE_MS) { call.join() } }
-            }
-        }
     }
 
     private suspend fun buildPlaybackData(
@@ -857,13 +550,13 @@ object YTPlayerUtils {
         val url = format.url?.takeIf { it.isNotBlank() } ?: if (
             shouldUseSlowUrlFallback(clientName, MAIN_CLIENT.clientName, format.signatureCipher)
         ) {
-            if (tv) tvSignedUrl(transport, format, videoId, response, attempt)
+            if (tv) TvAudioTiming.tvSignedUrl(transport, format, videoId, response, attempt)
             else transport.signedUrl(format, videoId, response)
         } else null
         val parsed = if (tv) url?.toHttpUrlOrNull() else null
         if (tv && parsed?.isHttps != true) {
             val signed = !format.signatureCipher.isNullOrBlank() || !format.cipher.isNullOrBlank()
-            observe(attempt, if (signed) Stage.SIGNED_MISSING else Stage.NO_URL)
+            observeTvPlayback(attempt, if (signed) Stage.SIGNED_MISSING else Stage.NO_URL)
             return null
         }
         // A path or query containing a service name does not identify its host.
@@ -877,11 +570,11 @@ object YTPlayerUtils {
                 Timber.tag(logTag).d("Stream URL not found for client: $clientName")
                 return null
             }
-        if (tv) daily()?.stream("pot" in (streamUrl.toHttpUrlOrNull()?.queryParameterNames.orEmpty()))
+        if (tv) tvDailyObservation()?.stream("pot" in (streamUrl.toHttpUrlOrNull()?.queryParameterNames.orEmpty()))
         val streamExpiresInSeconds = response.streamingData?.expiresInSeconds
             ?: run {
                 Timber.tag(logTag).d("Stream expiration time not found for client: $clientName")
-                observe(attempt, Stage.NO_EXPIRY)
+                observeTvPlayback(attempt, Stage.NO_EXPIRY)
                 return null
             }
 
@@ -897,7 +590,7 @@ object YTPlayerUtils {
             withTimeoutOrNull(TV_PROBE_TIMEOUT_MS) {
                 isStreamUrlUsable(streamUrl, client, format.contentLength, transport, strict = true, attempt)
             } ?: run {
-                observe(attempt, Stage.PROBE_TIMEOUT)
+                observeTvPlayback(attempt, Stage.PROBE_TIMEOUT)
                 false
             }
         } else isStreamUrlUsable(streamUrl, client, format.contentLength, transport, strict = false)
@@ -909,7 +602,7 @@ object YTPlayerUtils {
         Timber.tag(logTag).d("Using stream from $clientName: ${format.mimeType}, bitrate=${format.bitrate}")
         currentCoroutineContext().ensureActive()
         lastStreamClients[videoId] = client
-        observe(attempt, Stage.AUDIO_OK)
+        observeTvPlayback(attempt, Stage.AUDIO_OK)
         return PlaybackData(
             audioConfig,
             videoDetails,
@@ -1091,7 +784,7 @@ object YTPlayerUtils {
         }
         val stated = url.toHttpUrlOrNull()?.queryParameter("clen")?.toLongOrNull()
         if (strict && contentLength != null && stated != null && stated != contentLength) {
-            observe(attempt, Stage.AUDIO_START, 416)
+            observeTvPlayback(attempt, Stage.AUDIO_START, 416)
             return false
         }
         val length = contentLength ?: stated
@@ -1135,7 +828,7 @@ object YTPlayerUtils {
             requestBuilder.header(name, value)
         }
         val status = transport.status(requestBuilder.build(), expectedLength)
-        observe(attempt, if (offset == 0L) Stage.AUDIO_START else Stage.AUDIO_RANGE, status)
+        observeTvPlayback(attempt, if (offset == 0L) Stage.AUDIO_START else Stage.AUDIO_RANGE, status)
         when {
             stopOnDenial && status == 429 -> ProbeResult.LIMIT
             stopOnDenial && status in setOf(401, 403, 451) -> ProbeResult.DENIED
@@ -1144,7 +837,7 @@ object YTPlayerUtils {
             else -> ProbeResult.INCONCLUSIVE
         }
     } catch (e: IOException) {
-        observe(attempt, if (offset == 0L) Stage.AUDIO_START else Stage.AUDIO_RANGE)
+        observeTvPlayback(attempt, if (offset == 0L) Stage.AUDIO_START else Stage.AUDIO_RANGE)
         Timber.tag(logTag).w("Stream probe at $offset inconclusive")
         ProbeResult.INCONCLUSIVE
     }
@@ -1234,7 +927,7 @@ object YTPlayerUtils {
             return streamUrl
         }
 
-        val streamingPoToken = if (tv) tvStreamingToken(poTokenProvider, videoId)
+        val streamingPoToken = if (tv) TvAudioTiming.tvStreamingToken(poTokenProvider, videoId)
         else poTokenProvider.getStreamingPoToken(videoId)
         if (streamingPoToken.isNullOrBlank()) {
             Timber.tag(logTag).w("No streaming PO token available for $videoId; using unmodified GVS URL")
