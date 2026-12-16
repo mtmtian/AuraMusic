@@ -1,14 +1,11 @@
 package com.auramusic.app.utils
 
-import com.auramusic.innertube.YouTubePlayerHttpStatusException
 import com.auramusic.innertube.YouTubePlayerRejection
-import com.auramusic.innertube.models.ResponseContext
-import com.auramusic.innertube.models.Thumbnails
-import com.auramusic.innertube.models.YouTubeClient
+import com.auramusic.innertube.YouTubePlayerHttpStatusException
 import com.auramusic.innertube.models.YouTubeClient.Companion.VISIONOS
 import com.auramusic.innertube.models.YouTubeClient.Companion.WEB_REMIX
-import com.auramusic.innertube.models.response.PlayerResponse
-import java.io.IOException
+import com.auramusic.app.playback.TvAudioAction
+import com.auramusic.app.playback.tvAudioAction
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -21,120 +18,117 @@ import org.junit.Test
  * Synthetic responses only; no network and no real identifiers.
  */
 class TvPlaybackRequestFailureTest {
-    private val requests = mutableListOf<YouTubeClient>()
-
     @Test
     fun httpRefusalOfTheMainRequestStopsWithoutAskingOtherSources() {
         val expected = mapOf(
-            YouTubePlayerRejection.UNAUTHORIZED to TvPlaybackFailureReason.HTTP_UNAUTHORIZED,
-            YouTubePlayerRejection.REJECTED to TvPlaybackFailureReason.HTTP_REJECTED,
-            YouTubePlayerRejection.RATE_LIMITED to TvPlaybackFailureReason.RATE_LIMITED,
+            YouTubePlayerRejection.UNAUTHORIZED to TvAudioDenied.Reason.MAIN_HTTP,
+            YouTubePlayerRejection.REJECTED to TvAudioDenied.Reason.MAIN_HTTP,
+            YouTubePlayerRejection.RATE_LIMITED to TvAudioDenied.Reason.LIMIT,
         )
         for ((rejection, reason) in expected) {
-            val failure = resolve { client ->
-                if (client == WEB_REMIX) Result.failure(YouTubePlayerHttpStatusException(rejection))
-                else Result.success(response("OK"))
+            val transport = TvPlaybackGuardTransport().apply {
+                playerResponse = { client, _ ->
+                    if (client == WEB_REMIX) throw YouTubePlayerHttpStatusException(rejection)
+                    tvPlaybackGuardResponse(TRACK, "OK")
+                }
             }
+            val failure = runBlocking { transport.resolve(TRACK).exceptionOrNull()!! }
 
-            assertEquals(listOf(WEB_REMIX), requests)
+            assertEquals(listOf(WEB_REMIX), transport.calls.map { it.client })
             assertStopsCurrent(reason, failure)
         }
     }
 
     @Test
     fun httpRefusalOfABackupRequestStopsWithoutAskingFurtherSources() {
-        val failure = resolve { client ->
-            when (client) {
-                WEB_REMIX -> Result.success(response("ERROR"))
-                VISIONOS -> Result.failure(YouTubePlayerHttpStatusException(YouTubePlayerRejection.RATE_LIMITED))
-                else -> Result.success(response("OK"))
+        val transport = TvPlaybackGuardTransport().apply {
+            playerResponse = { client, _ ->
+                when (client) {
+                    WEB_REMIX -> tvPlaybackGuardResponse(TRACK, "ERROR")
+                    VISIONOS -> throw YouTubePlayerHttpStatusException(YouTubePlayerRejection.RATE_LIMITED)
+                    else -> tvPlaybackGuardResponse(TRACK, "OK")
+                }
             }
         }
+        val failure = runBlocking { transport.resolve(TRACK).exceptionOrNull()!! }
 
-        assertEquals(listOf(WEB_REMIX, VISIONOS), requests)
-        assertStopsCurrent(TvPlaybackFailureReason.RATE_LIMITED, failure)
+        assertEquals(listOf(WEB_REMIX, VISIONOS), transport.calls.map { it.client })
+        assertStopsCurrent(TvAudioDenied.Reason.LIMIT, failure)
     }
 
     @Test
     fun cancellationEndsResolutionWithoutTryingOtherSources() {
+        val transport = TvPlaybackGuardTransport().apply {
+            playerResponse = { _, _ -> throw CancellationException("synthetic cancellation") }
+        }
         try {
-            resolve { throw CancellationException("synthetic cancellation") }
+            runBlocking { transport.resolve(TRACK) }
             fail("cancellation became a playback result")
         } catch (e: CancellationException) {
-            assertEquals(listOf(WEB_REMIX), requests)
+            assertEquals(listOf(WEB_REMIX), transport.calls.map { it.client })
         }
     }
 
     @Test
-    fun cancellationReturnedAsAFailedRequestAlsoEndsResolution() {
+    fun cancellationOnBackupRequestEndsResolutionWithoutTryingFurtherSources() {
+        val transport = TvPlaybackGuardTransport().apply {
+            playerResponse = { client, _ ->
+                if (client == WEB_REMIX) tvPlaybackGuardResponse(TRACK, "ERROR")
+                else throw CancellationException("synthetic backup cancellation")
+            }
+        }
         try {
-            resolve { Result.failure(CancellationException("synthetic cancellation")) }
+            runBlocking { transport.resolve(TRACK) }
             fail("cancellation became a playback result")
         } catch (e: CancellationException) {
-            assertEquals(listOf(WEB_REMIX), requests)
+            assertEquals(listOf(WEB_REMIX, VISIONOS), transport.calls.map { it.client })
         }
     }
 
     @Test
     fun errorFromTheRetriedMainRequestStopsLikeAFirstMainError() {
-        var mainRequests = 0
-        val failure = resolve { client ->
-            if (client == WEB_REMIX && ++mainRequests == 1) Result.failure(IOException("synthetic transport failure"))
-            else Result.success(response("ERROR"))
+        val transport = TvPlaybackGuardTransport().apply {
+            playerResponse = { client, count ->
+                if (client == WEB_REMIX && count == 1) null
+                else tvPlaybackGuardResponse(TRACK, "ERROR", "synthetic retried error reason")
+            }
         }
+        val failure = runBlocking { transport.resolve(TRACK).exceptionOrNull()!! }
 
-        assertEquals(2, mainRequests)
-        assertStopsCurrent(TvPlaybackFailureReason.GENERAL_ERROR, failure)
+        assertEquals(2, transport.calls.count { it.client == WEB_REMIX })
+        assertStopsCurrent(TvAudioDenied.Reason.GENERAL_ERROR, failure)
     }
 
     @Test
     fun mainTransportFailuresWithoutAMainErrorKeepTheOrdinaryRecovery() {
-        val failure = resolve { client ->
-            if (client == WEB_REMIX) Result.failure(IOException("synthetic transport failure"))
-            else Result.success(response("ERROR"))
+        val transport = TvPlaybackGuardTransport().apply {
+            playerResponse = { client, _ ->
+                if (client == WEB_REMIX) null else tvPlaybackGuardResponse(TRACK, "ERROR")
+            }
         }
+        val failure = runBlocking { transport.resolve(TRACK).exceptionOrNull()!! }
 
-        assertEquals(2, requests.count { it == WEB_REMIX })
-        assertEquals(TvPlaybackErrorRoute.NORMAL, tvPlaybackErrorRoute(IOException(failure), TRACK, isTv = true))
+        assertEquals(2, transport.calls.count { it.client == WEB_REMIX })
+        assertEquals(TvAudioAction.NORMAL, failure.tvAudioAction(TRACK))
     }
 
     @Test
     fun blankVideoIdIsRejectedBeforeAnyRequest() {
         for (id in listOf("", " ")) {
-            val failure = resolve(id) { Result.success(response("OK")) }
+            val transport = TvPlaybackGuardTransport().apply {
+                playerResponse = { _, _ -> tvPlaybackGuardResponse(TRACK, "OK") }
+            }
+            val failure = runBlocking { transport.resolve(id).exceptionOrNull()!! }
 
-            assertTrue("requests were sent for a blank id: $requests", requests.isEmpty())
-            assertEquals(TvPlaybackFailureReason.INVALID_RESPONSE, (failure as? TvPlaybackFailureException)?.reason)
+            assertTrue("requests were sent for a blank id: ${transport.calls}", transport.calls.isEmpty())
+            assertEquals(TvAudioDenied.Reason.MAIN_ID, (failure as? TvAudioDenied)?.reason)
         }
     }
 
-    private fun assertStopsCurrent(reason: TvPlaybackFailureReason, failure: Throwable) {
-        assertEquals(reason, (failure as? TvPlaybackFailureException)?.reason)
-        assertEquals(TvPlaybackErrorRoute.STOP_CURRENT, tvPlaybackErrorRoute(IOException(failure), TRACK, isTv = true))
+    private fun assertStopsCurrent(reason: TvAudioDenied.Reason, failure: Throwable) {
+        assertEquals(reason, (failure as? TvAudioDenied)?.reason)
+        assertEquals(TvAudioAction.STOP, failure.tvAudioAction(TRACK))
     }
-
-    private fun resolve(id: String = TRACK, player: (YouTubeClient) -> Result<PlayerResponse>): Throwable {
-        requests.clear()
-        val result = runBlocking {
-            YTPlayerUtils.resolvePlaybackData(id, null, null, { client, _, _ ->
-                requests += client
-                player(client)
-            }) { _, _, _ -> null }
-        }
-        return requireNotNull(result.exceptionOrNull()) { "expected a playback failure" }
-    }
-
-    private fun response(status: String) = PlayerResponse(
-        responseContext = ResponseContext(null, null),
-        playabilityStatus = PlayerResponse.PlayabilityStatus(status, null),
-        playerConfig = null,
-        streamingData = null,
-        captions = null,
-        videoDetails = PlayerResponse.VideoDetails(
-            TRACK, "synthetic", null, "synthetic-channel", "60", null, null, Thumbnails(emptyList()),
-        ),
-        playbackTracking = null,
-    )
 
     private companion object {
         const val TRACK = "synthetic-track"

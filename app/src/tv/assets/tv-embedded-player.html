@@ -1,0 +1,66 @@
+<!doctype html>
+<html>
+<head>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <style>html,body,#player{width:100%;height:100%;margin:0;border:0;background:black;display:block}</style>
+</head>
+<body>
+<div id="player"></div>
+<script>
+"use strict";
+const requested = "__VIDEO_ID__";
+const start = __START_SECONDS__;
+let player, ready = false, failed = false, played = false;
+function sameItem() {
+  try { return new URL(player.getVideoUrl()).searchParams.get("v") === requested; }
+  catch (_) { return false; }
+}
+function fail() {
+  if (failed) return;
+  failed = true;
+  if (ready) player.stopVideo();
+}
+function onYouTubeIframeAPIReady() {
+  player = new YT.Player("player", {
+    host: "https://www.youtube-nocookie.com",
+    width: "100%", height: "100%",
+    playerVars: {origin: location.origin, playsinline: 1, autoplay: 0, controls: 1, fs: 0},
+    events: {
+      onReady: function () {
+        ready = true;
+        player.cueVideoById({videoId: requested, startSeconds: start});
+      },
+      onError: fail,
+      onStateChange: function (event) {
+        if (event.data === 1) {
+          if (document.hidden || !sameItem()) return fail();
+          played = true;
+        }
+      }
+    }
+  });
+}
+function control(action) {
+  if (!ready || failed || !sameItem()) return;
+  const state = player.getPlayerState();
+  if (action === "pause" || (action === "toggle" && (state === 1 || state === 3))) {
+    player.pauseVideo();
+  } else if (action === "play" || action === "toggle") {
+    if (!document.hidden && [0, 2, 5].includes(state)) player.playVideo();
+  } else if (played && (action === "rewind" || action === "forward")) {
+    player.seekTo(Math.max(0, player.getCurrentTime() + (action === "forward" ? 10 : -10)), true);
+  }
+}
+function progress() {
+  if (failed) return -2;
+  if (!ready || !sameItem()) return -1;
+  if (!played) return -3;
+  return Math.floor(player.getCurrentTime() * 1000);
+}
+document.addEventListener("visibilitychange", function () {
+  if (document.hidden) control("pause");
+});
+</script>
+<script src="https://www.youtube.com/iframe_api" onerror="fail()"></script>
+</body>
+</html>

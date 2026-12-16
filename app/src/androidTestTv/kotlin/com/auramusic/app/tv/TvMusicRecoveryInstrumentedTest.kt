@@ -105,6 +105,14 @@ class TvMusicRecoveryInstrumentedTest {
                 assertEquals(1, player.currentMediaItemIndex)
                 assertFalse(player.playWhenReady)
                 assertEquals(Player.STATE_IDLE, player.playbackState)
+                // A terminal stream failure while actively requested must not
+                // follow the phone's default auto-skip policy.
+                player.play()
+                service.onPlayerError(PlaybackException("srcPos=", null, PlaybackException.ERROR_CODE_IO_UNSPECIFIED))
+                assertFalse(player.playWhenReady)
+                assertEquals("second", player.currentMediaItem?.mediaId)
+                assertEquals(98_357L, player.currentPosition)
+                assertEquals(ids, (0 until player.mediaItemCount).map { player.getMediaItemAt(it).mediaId })
                 player.clearMediaItems()
             }
         } finally {

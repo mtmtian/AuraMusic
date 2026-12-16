@@ -1343,7 +1343,8 @@ object VideoPlaybackManager {
         queuedAheadVideoId = nextItem.videoId
         scope.launch {
             val source = withContext(Dispatchers.IO) {
-                AuraPlayerUtils.getVideoStreamSource(nextItem.videoId).getOrNull()
+                AuraPlayerUtils.getVideoStreamSource(nextItem.videoId,
+                    requireGuestAudio = com.auramusic.app.BuildConfig.PROJECTOR_BUILD).getOrNull()
             }
             if (source == null || _uiState.value.session?.videoId != currentId) {
                 if (queuedAheadVideoId == nextItem.videoId) queuedAheadVideoId = null
@@ -2292,7 +2293,8 @@ object VideoPlaybackManager {
                 val source = withContext(Dispatchers.IO) {
                     // Passed explicitly rather than read back from the global preference,
                     // which another caller may have changed while this was in flight.
-                    AuraPlayerUtils.getVideoStreamSource(session.videoId, quality, codec).getOrNull()
+                    AuraPlayerUtils.getVideoStreamSource(session.videoId, quality, codec,
+                    requireGuestAudio = com.auramusic.app.BuildConfig.PROJECTOR_BUILD).getOrNull()
                 }
                 // The user may have switched video (or quality) while we resolved.
                 if (_uiState.value.session?.videoId != session.videoId ||
@@ -2681,7 +2683,8 @@ object VideoPlaybackManager {
         // player as soon as the stream is there. Captions are a separate concern with
         // their own pipeline, and that is where they belong.
         val source = withContext(Dispatchers.IO) {
-            runCatching { AuraPlayerUtils.getVideoStreamSource(videoId).getOrNull() }.getOrNull()
+            runCatching { AuraPlayerUtils.getVideoStreamSource(videoId,
+                    requireGuestAudio = com.auramusic.app.BuildConfig.PROJECTOR_BUILD).getOrNull() }.getOrNull()
         }
         if (superseded()) return
         if (source == null) {

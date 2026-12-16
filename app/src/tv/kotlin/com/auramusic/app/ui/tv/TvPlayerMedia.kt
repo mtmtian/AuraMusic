@@ -40,14 +40,26 @@ import com.auramusic.app.extensions.metadata
 import com.auramusic.app.lyrics.LyricsUtils
 import com.auramusic.app.models.MediaMetadata
 import com.auramusic.app.playback.PlayerConnection
+import com.auramusic.app.utils.tvAudioStop
 import com.auramusic.app.video.VideoCaptionOverlay
+import com.auramusic.innertube.models.WatchEndpoint.WatchEndpointMusicSupportedConfigs.WatchEndpointMusicConfig.Companion.MUSIC_VIDEO_TYPE_UGC
 import dagger.hilt.android.EntryPointAccessors
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 
 internal data class TvVideoBinding(val request: TvContentRequest, val id: String, val guest: Boolean)
+
+private val lyricPrefix = Regex("""^(?:\[[^]\r\n]*]\s*)+""")
+private val instrumentalMarker = Regex("""[纯純]音[乐樂][，,、\s]*[请請]欣[赏賞][。.!！]?""")
+
+internal fun tvLyricsOrNull(raw: String?): String? {
+    val text = raw?.trim()?.takeUnless { it.isEmpty() || it == LYRICS_NOT_FOUND } ?: return null
+    val lines = text.lineSequence().map { it.trim().replaceFirst(lyricPrefix, "").trim() }
+    return text.takeIf { lines.any { it.isNotBlank() && !instrumentalMarker.matches(it) } }
+}
 
 internal class TvPlayerMedia(
     private val connection: PlayerConnection?,
@@ -68,9 +80,32 @@ internal class TvPlayerMedia(
     var binding by mutableStateOf<TvVideoBinding?>(null)
         private set
     private var resolved: TvResolvedVideo? = null
+    var selection by mutableStateOf<TvVideoSelection?>(null)
+        private set
+    private var explicitRequest: TvContentRequest? = null
+    val manualFailure get() = presentation.videoFailed &&
+        (presentation.videoRequest == explicitRequest || presentation.manual == TvContent.Video)
+
+    // openCurrent can reuse the playing item without a Media3 transition.
+    // Invalidate only the video request. Keep the queue, audio and lyrics.
+    fun selectVideo(click: TvVideoSelection?): Boolean {
+        if (click == null || click.consumed || click.id != presentation.track.mediaId) return false
+        click.consumed = true
+        selection = click
+        binding = null
+        resolved = null
+        presentation = presentation.newVideoRequest().copy(manual = null)
+        explicitRequest = presentation.videoRequest
+        return true
+    }
 
     fun trackChanged(metadata: MediaMetadata?, newOccurrence: Boolean = false) {
         this.metadata = metadata
+        // A typed upload can also arrive via a restored queue. Local isVideo
+        // maps to a synthetic OMV, so never infer official status from it.
+        if (metadata?.musicVideoType == MUSIC_VIDEO_TYPE_UGC && mv.originalVideo(metadata.id) == null) {
+            mv.record(metadata.id, TvMv.Upload)
+        }
         val next = presentation.trackChanged(metadata?.id, newOccurrence)
         if (next === presentation) return
         presentation = next
@@ -99,13 +134,27 @@ internal class TvPlayerMedia(
         presentation = presentation.retryLyrics()
     }
 
+    fun retryVideo() {
+        if (!isCurrent(presentation.videoRequest) || binding != null) return
+        resolved = null
+        presentation = presentation.newVideoRequest().copy(manual = null)
+        explicitRequest = presentation.videoRequest
+    }
+
+    fun reuseFailure(request: TvContentRequest): Boolean {
+        if (request == explicitRequest || request != presentation.videoRequest || !isCurrent(request)) return false
+        val failed = mv.previousFailure(player?.currentMediaItem) ?: return false
+        presentation = presentation.videoResult(request, failed)
+        return true
+    }
+
     private fun isCurrent(request: TvContentRequest): Boolean = request.track.mediaId != null &&
         connection != null && player != null && connection.service.playerFlow.value === player &&
         (connection.service.currentGuestMetadata()?.id ?: player.currentMediaItem?.mediaId) == request.track.mediaId
 
     fun lyricsResult(request: TvContentRequest, raw: String?, failed: Boolean) {
         if (request != presentation.lyricsRequest || !isCurrent(request)) return
-        lyrics = raw?.trim()?.takeIf { it.isNotEmpty() && it != LYRICS_NOT_FOUND }
+        lyrics = tvLyricsOrNull(raw)
         lyricFailed = failed
         val availability = when {
             lyrics == null -> TvLyricsAvailability.None
@@ -121,32 +170,34 @@ internal class TvPlayerMedia(
         val mediaId = request.track.mediaId ?: return false
         val guest = service.currentGuestMetadata()?.id == mediaId
         val videoId = if (guest) mediaId else service.currentTvVideoId(mediaId) ?: return false
+        if (!guest && mv.originalVideo(mediaId) != null && videoId != mediaId) {
+            service.removeTvVideo(mediaId)
+            return false
+        }
         presentation = presentation.videoResult(request, TvVideoAvailability.Available)
         binding = TvVideoBinding(request, videoId, guest)
         return true
     }
 
-    fun videoResult(request: TvContentRequest, result: TvResolvedVideo?) {
+    fun videoResult(request: TvContentRequest, result: TvVideoResult) {
         if (request != presentation.videoRequest || !isCurrent(request)) return
-        resolved = result
+        resolved = result as? TvResolvedVideo
         val id = request.track.mediaId ?: return
-        when {
-            result != null -> mv.record(id, if (result.id == id) TvMv.Official else TvMv.Matched)
-            mv[id] != null -> mv.record(id, TvMv.Failed)
-        }
-        presentation = presentation.videoResult(
-            request, if (result == null) TvVideoAvailability.Unavailable else TvVideoAvailability.Available,
-        )
+        val state = result.availability()
+        if (result == TvVideoResult.Unreadable) mv.record(id, TvMv.Failed)
+        mv.rememberFailure(player?.currentMediaItem, state.takeIf { result !is TvResolvedVideo })
+        presentation = presentation.videoResult(request, state)
     }
 
     fun installVideo(request: TvContentRequest) {
         if (request != presentation.videoRequest || !presentation.wantsVideo || binding != null || !isCurrent(request)) return
         val result = resolved ?: return
         val mediaId = request.track.mediaId ?: return
-        if (connection?.service?.installTvVideo(mediaId, result.id, result.source) == true) {
+        if (connection?.service?.installTvVideo(mediaId, result.id, result.source, result.attempt) == true) {
             binding = TvVideoBinding(request, result.id, guest = false)
         } else {
             mv.record(mediaId, TvMv.Failed)
+            mv.rememberFailure(player?.currentMediaItem, TvVideoAvailability.Failed)
             presentation = presentation.videoResult(request, TvVideoAvailability.Failed)
         }
     }
@@ -154,7 +205,7 @@ internal class TvPlayerMedia(
     fun replaceVideo(previous: TvVideoBinding, result: TvResolvedVideo): Boolean {
         if (previous != binding || previous.request != presentation.videoRequest || !isCurrent(previous.request)) return false
         val mediaId = previous.request.track.mediaId ?: return false
-        if (connection?.service?.installTvVideo(mediaId, result.id, result.source) != true) return false
+        if (connection?.service?.installTvVideo(mediaId, result.id, result.source, result.attempt) != true) return false
         val next = presentation.newVideoRequest()
         presentation = next.videoResult(next.videoRequest, TvVideoAvailability.Available)
         binding = TvVideoBinding(next.videoRequest, result.id, guest = false)
@@ -165,18 +216,30 @@ internal class TvPlayerMedia(
         if (video != binding || !isCurrent(video.request)) return
         if (!video.guest && connection?.service?.currentTvVideoId(video.request.track.mediaId.orEmpty()) != video.id) return
         if (!video.guest) video.request.track.mediaId?.let { id ->
-            mv.record(id, if (video.id == id) TvMv.Official else TvMv.Matched)
+            // A restored binding alone cannot establish official status.
+            mv.record(id, if (video.id != id) TvMv.Matched else mv.originalVideo(id) ?: TvMv.Upload)
         }
         presentation = presentation.videoResult(video.request, TvVideoAvailability.Ready)
     }
 
     fun onVideoFailure(video: TvVideoBinding) {
         if (video != binding || !isCurrent(video.request)) return
+        if (player?.playerError?.tvAudioStop() != null) return
         binding = null
         if (!video.guest) video.request.track.mediaId?.let { mv.record(it, TvMv.Failed) }
         presentation = presentation.videoResult(video.request, TvVideoAvailability.Failed)
-        if (!video.guest) connection?.service?.removeTvVideo(video.request.track.mediaId.orEmpty())
+        if (!video.guest) {
+            mv.rememberFailure(player?.currentMediaItem, TvVideoAvailability.Failed)
+            connection?.service?.removeTvVideo(video.request.track.mediaId.orEmpty())
+        }
     }
+}
+
+internal fun TvVideoResult.availability() = when (this) {
+    TvVideoResult.NoMatch -> TvVideoAvailability.Unavailable
+    TvVideoResult.LookupFailed -> TvVideoAvailability.LookupFailed
+    TvVideoResult.Unreadable -> TvVideoAvailability.Failed
+    is TvResolvedVideo -> TvVideoAvailability.Available
 }
 
 @Composable
@@ -226,19 +289,29 @@ internal fun rememberTvPlayerMedia(
     }
 
     val videoRequest = presentation.videoRequest
-    LaunchedEffect(media, videoRequest, videoEnabled) {
+    val click = mv.selection
+    LaunchedEffect(media, videoRequest, videoEnabled, click) {
         val track = media.metadata ?: return@LaunchedEffect
+        if (media.selectVideo(click)) return@LaunchedEffect
+        if (videoRequest != media.presentation.videoRequest) return@LaunchedEffect
         if (!videoEnabled || !presentation.videoEnabled || presentation.video != TvVideoAvailability.Unknown) return@LaunchedEffect
         if (media.findExistingVideo(videoRequest)) return@LaunchedEffect
+        if (media.reuseFailure(videoRequest)) return@LaunchedEffect
+        // Don't launch a second lookup for a denied song. A user-initiated
+        // audio retry can still make the same occurrence ready later.
+        connection?.playbackState?.first { it == Player.STATE_READY }
+        if (player?.currentMediaItem?.mediaId != track.id || player.playerError != null) return@LaunchedEffect
         val video = try {
             // A typed online result is stronger evidence than a local isVideo bit.
             // Use its own stream. Never substitute another upload on failure.
-            if (mv[track.id] == TvMv.Official) resolveTvVideo(track, quality, codec, track.id)
-            else resolveTvVideo(track, quality, codec)
+            val originalVideo = track.id.takeIf { mv.originalVideo(it) != null }
+            resolveTvVideo(track, quality, codec, player, knownVideoId = originalVideo) { kind ->
+                if (media.presentation.videoRequest == videoRequest) mv.record(track.id, kind)
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
-            null
+            TvVideoResult.LookupFailed
         }
         media.videoResult(videoRequest, video)
     }
@@ -277,7 +350,9 @@ internal fun TvVideoPicture(
                 videoSize = player.videoSize
                 media.onVideoFrame(binding)
             }
-            override fun onPlayerError(error: PlaybackException) { media.onVideoFailure(binding) }
+            override fun onPlayerError(error: PlaybackException) {
+                if (error.tvAudioStop() == null) media.onVideoFailure(binding)
+            }
         }
     }
     BoxWithConstraints(Modifier.fillMaxSize().clipToBounds().background(Color.Black), contentAlignment = Alignment.Center) {

@@ -35,6 +35,7 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true
         buildConfigField("Boolean", "PROJECTOR_BUILD", "false")
+        buildConfigField("boolean", "TV_ACCEPTANCE", "false")
 
         // Last.fm API key/secret: public, hardcoded constants (extractable from the
         // published APK). They must live in source so F-Droid's rebuild produces the
@@ -119,6 +120,8 @@ android {
 
         create("tv") {
             dimension = "ui"
+            // Phone builds keep their current rules. See the file for why Rhino needs them.
+            proguardFile("tv-rhino.pro")
         }
     }
 
@@ -227,6 +230,11 @@ android {
             matchingFallbacks += "release"
             signingConfig = signingConfigs.getByName("projector")
             buildConfigField("Boolean", "PROJECTOR_BUILD", "true")
+            // Explicit command-line opt-in only. Never read a preference or a persisted property.
+            if (gradle.startParameter.projectProperties["tvLocalAcceptance"] == "T133-R5") {
+                buildConfigField("boolean", "TV_ACCEPTANCE", "true")
+                proguardFile("tv-acceptance.pro")
+            }
         }
     }
 

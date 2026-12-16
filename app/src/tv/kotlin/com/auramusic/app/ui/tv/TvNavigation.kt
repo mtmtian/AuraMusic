@@ -15,6 +15,8 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import com.auramusic.innertube.models.EpisodeItem
+import com.auramusic.innertube.models.SongItem
+import com.auramusic.innertube.models.YTItem
 
 /**
  * Lightweight in-memory navigation for the TV variant. Avoids pulling in
@@ -60,12 +62,13 @@ class TvNavigator(private val stack: MutableState<List<TvDestination>>) {
     // A recommendation lookup may finish after Back, another selection or another launch.
     internal var selectionVersion = 0L
         private set
-    internal var pendingEpisode by mutableStateOf<EpisodeItem?>(null)
+    internal var pendingGuest by mutableStateOf<YTItem?>(null)
+    internal val pendingEpisode get() = pendingGuest as? EpisodeItem
     internal var retryPendingEpisode: (() -> Unit)? = null
 
     // Until the selected guest source is installed, transport keys must not act on the old queue.
     internal fun handleEpisodeKey(play: Boolean): Boolean {
-        if (pendingEpisode == null) return false
+        if (pendingGuest == null) return false
         if (play) retryPendingEpisode?.invoke()
         return true
     }
@@ -79,16 +82,21 @@ class TvNavigator(private val stack: MutableState<List<TvDestination>>) {
     fun navigate(destination: TvDestination, episode: EpisodeItem? = null) {
         selectionVersion++
         retryPendingEpisode = null
-        pendingEpisode = episode
+        pendingGuest = episode
         // A new selection must not restore the previous song's focus or presentation.
         if (destination == TvDestination.Player) artistReturn = null
         if (current != destination) stack.value = stack.value + destination
     }
 
+    internal fun navigateVideo(item: SongItem) {
+        navigate(TvDestination.Player)
+        pendingGuest = item
+    }
+
     fun selectTopLevel(destination: TvDestination) {
         selectionVersion++
         retryPendingEpisode = null
-        pendingEpisode = null
+        pendingGuest = null
         artistReturn = null
         // Reset back-stack to a single top-level destination (Home/Library/Search/Settings).
         stack.value = listOf(destination)
@@ -98,7 +106,7 @@ class TvNavigator(private val stack: MutableState<List<TvDestination>>) {
         return if (stack.value.size > 1) {
             selectionVersion++
             retryPendingEpisode = null
-            pendingEpisode = null
+            pendingGuest = null
             stack.value = stack.value.dropLast(1)
             true
         } else {

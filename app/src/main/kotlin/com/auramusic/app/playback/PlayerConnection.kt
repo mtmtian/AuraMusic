@@ -299,11 +299,12 @@ import timber.log.Timber
     }
 
     fun playQueue(queue: Queue) {
+        com.auramusic.app.utils.TvEvidence.play(queue)
         if (!playerReadinessFlow.value) {
             Timber.tag(TAG).w("playQueue called before player ready; delegating to service")
         }
         try {
-            service.playQueue(queue)
+            service.playQueue(queue, tagged = true)
         } catch (e: Exception) {
             Timber.tag(TAG).e(e, "Error in playQueue")
             throw e
@@ -412,6 +413,7 @@ import timber.log.Timber
             if (castHandler?.isCasting?.value == true) {
                 castHandler.play()
             } else {
+                com.auramusic.app.utils.TvEvidence.command(com.auramusic.app.utils.TvEvidence.Entry.RESUME)
                 if (player.playbackState == Player.STATE_IDLE) {
                     player.prepare()
                 }
@@ -462,6 +464,7 @@ import timber.log.Timber
                 castHandler.skipToNext()
                 return
             }
+            com.auramusic.app.utils.TvEvidence.command(com.auramusic.app.utils.TvEvidence.Entry.NEXT)
             player.seekToNext()
             if (player.playbackState == Player.STATE_IDLE || player.playbackState == Player.STATE_ENDED) {
                 player.prepare()
@@ -485,6 +488,7 @@ import timber.log.Timber
             }
 
             // Logic to mimic standard seekToPrevious behavior but with explicit callbacks
+            com.auramusic.app.utils.TvEvidence.command(com.auramusic.app.utils.TvEvidence.Entry.PREVIOUS)
             // If we are more than 3 seconds in, just restart the song
             if (player.currentPosition > 3000 || !player.hasPreviousMediaItem()) {
                 player.seekTo(0)

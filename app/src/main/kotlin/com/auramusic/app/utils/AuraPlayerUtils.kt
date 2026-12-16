@@ -81,6 +81,9 @@ object AuraPlayerUtils {
         videoId: String,
         quality: VideoQuality = preferredVideoQuality,
         codec: VideoCodec = preferredVideoCodec,
+        requireMatchingId: Boolean = false,
+        attempt: Int = 0,
+        requireGuestAudio: Boolean = false,
     ): Result<AuraVideo.VideoStreamSource> =
         withContext(Dispatchers.IO) {
             // A downloaded video is played from disk. Checked first, so this holds for
@@ -89,6 +92,7 @@ object AuraPlayerUtils {
             currentContextForDownloads?.let { ctx ->
                 com.auramusic.app.video.VideoDownloadStore.load(ctx)
                 com.auramusic.app.video.VideoDownloadStore.localSource(ctx, videoId)?.let { local ->
+                    TvEvidence.event(attempt, TvEvidence.Stage.VIDEO_LOCAL)
                     Timber.tag(logTag).d("AuraPlayerUtils: Playing downloaded video $videoId from disk")
                     return@withContext Result.success(local)
                 }
@@ -97,7 +101,12 @@ object AuraPlayerUtils {
                 "AuraPlayerUtils: Resolving stream source for videoId: $videoId " +
                     "(${quality.label}, ${codec.label})"
             )
-            AuraVideo.getVideoStreamSource(videoId, quality.toLibrary(), codec.toLibrary()).also { result ->
+            val checked = requireMatchingId || requireGuestAudio
+            AuraVideo.getVideoStreamSource(
+                videoId, quality.toLibrary(), codec.toLibrary(), checked,
+                requireGuestAudio = requireGuestAudio,
+                checkPicture = if (checked) com.auramusic.app.video.VideoPlayerSupport.tvPictureCheck(attempt) else null,
+            ).also { result ->
                 result.onSuccess { source ->
                     when (source) {
                         is AuraVideo.VideoStreamSource.Single ->
@@ -107,7 +116,19 @@ object AuraPlayerUtils {
                                 .d("AuraPlayerUtils: Merged source ${source.height}p video + audio")
                     }
                 }.onFailure { e ->
-                    Timber.tag(logTag).e(e, "AuraPlayerUtils: Failed to resolve stream source")
+                    when (e) {
+                        is AuraVideo.IdentityMismatch -> TvEvidence.event(attempt, TvEvidence.Stage.VIDEO_MISMATCH)
+                        is AuraVideo.PlaybackDenied -> TvEvidence.event(attempt, TvEvidence.Stage.VIDEO_DENIED)
+                    }
+                    if (checked) {
+                        val reason = when (e) {
+                            is com.auramusic.app.video.VideoPlayerSupport.PictureFailure -> e.message
+                            is AuraVideo.IdentityMismatch -> "IDENTITY"
+                            is AuraVideo.PlaybackDenied -> "DENIED"
+                            else -> "UNREADABLE"
+                        }
+                        Timber.tag(logTag).w("TV video failed: %s", reason)
+                    } else Timber.tag(logTag).e(e, "AuraPlayerUtils: Failed to resolve stream source")
                 }
             }
         }

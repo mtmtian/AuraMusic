@@ -26,20 +26,63 @@ import androidx.compose.ui.window.Dialog
 import com.auramusic.app.R
 import com.auramusic.app.models.MediaMetadata
 import com.auramusic.innertube.models.SongItem
+import com.auramusic.innertube.models.WatchEndpoint.WatchEndpointMusicSupportedConfigs.WatchEndpointMusicConfig.Companion.MUSIC_VIDEO_TYPE_ATV
 import com.auramusic.innertube.models.WatchEndpoint.WatchEndpointMusicSupportedConfigs.WatchEndpointMusicConfig.Companion.MUSIC_VIDEO_TYPE_OMV
+import com.auramusic.innertube.models.WatchEndpoint.WatchEndpointMusicSupportedConfigs.WatchEndpointMusicConfig.Companion.MUSIC_VIDEO_TYPE_UGC
 
 // A local row's isVideo bit includes non-music uploads. Only the actual online
 // song and the current player's verified stream are authoritative.
-internal enum class TvMv { Official, Matched, Failed }
+internal enum class TvMv { Official, Upload, Matched, Failed }
+
+internal fun SongItem.tvVideoKind(videoShelf: Boolean): TvMv? = when {
+    isEpisode || musicVideoType == MUSIC_VIDEO_TYPE_ATV -> null
+    musicVideoType == MUSIC_VIDEO_TYPE_OMV -> TvMv.Official
+    videoShelf || musicVideoType == MUSIC_VIDEO_TYPE_UGC -> TvMv.Upload
+    else -> null
+}
+
+// Two clicks on the same item are distinct requests. Badge updates aren't clicks.
+internal class TvVideoSelection(val id: String) {
+    var consumed = false
+}
 
 internal class TvMvIndex {
-    private val states = mutableStateMapOf<String, TvMv>()
-    operator fun get(id: String?) = id?.let { states[it] }
+    // The queue can refresh the selected item's metadata. A failed load must
+    // retain the original selection for retry, independently of the badge.
+    private data class Entry(val status: TvMv, val original: TvMv?)
+    private val states = mutableStateMapOf<String, Entry>()
+    // Reopening the player for the same queue item isn't a new attempt.
+    private var failedItem: Any? = null
+    private var failedState: TvVideoAvailability? = null
+    fun rememberFailure(item: Any?, state: TvVideoAvailability?) {
+        failedItem = item
+        failedState = state
+    }
+    fun previousFailure(item: Any?) = failedState.takeIf { item != null && item === failedItem }
+    var selection by mutableStateOf<TvVideoSelection?>(null)
+        private set
+    operator fun get(id: String?) = id?.let { states[it]?.status }
+    fun originalVideo(id: String) = states[id]?.original
+
+    fun select(item: SongItem, videoShelf: Boolean) {
+        val kind = item.tvVideoKind(videoShelf) ?: run {
+            selection = null
+            return
+        }
+        if (item.id.isBlank()) return
+        record(item.id, kind)
+        selection = TvVideoSelection(item.id)
+    }
 
     fun record(id: String, status: TvMv) {
         if (id.isBlank()) return
         if (states.size >= 256 && id !in states) states.remove(states.keys.first())
-        states[id] = status
+        val original = when (status) {
+            TvMv.Official, TvMv.Upload -> status
+            TvMv.Failed -> originalVideo(id)
+            TvMv.Matched -> if (originalVideo(id) != null) return else null
+        }
+        states[id] = Entry(status, original)
     }
 
     fun observe(item: SongItem) {
@@ -52,14 +95,14 @@ internal class TvMvIndex {
 internal val LocalTvMvIndex = staticCompositionLocalOf { TvMvIndex() }
 
 @Composable
-internal fun tvMv(song: SongItem?): TvMv? {
+internal fun tvMv(song: SongItem?, videoShelf: Boolean = false): TvMv? {
     if (song == null) return null
     val index = LocalTvMvIndex.current
     if (song.musicVideoType == MUSIC_VIDEO_TYPE_OMV && !song.isEpisode) {
         SideEffect { index.observe(song) }
         return index[song.id] ?: TvMv.Official
     }
-    return index[song.id]
+    return index[song.id] ?: song.tvVideoKind(videoShelf)
 }
 
 @Composable
@@ -73,7 +116,7 @@ internal fun TvSongTitle(
     center: Boolean = false,
     marquee: Modifier = Modifier,
 ) {
-    val marked = mv == TvMv.Official || mv == TvMv.Matched
+    val marked = mv == TvMv.Official || mv == TvMv.Matched || mv == TvMv.Upload
     if (!marked) {
         Text(title, modifier.then(marquee), color = color, style = style, maxLines = lines,
             overflow = TextOverflow.Ellipsis, textAlign = if (center) TextAlign.Center else TextAlign.Start)
@@ -84,8 +127,12 @@ internal fun TvSongTitle(
         Text(title, Modifier.weight(1f, fill = false).then(marquee),
             color = color, style = style, maxLines = lines, overflow = TextOverflow.Ellipsis,
             textAlign = if (center) TextAlign.Center else TextAlign.Start)
-        val label = stringResource(if (mv == TvMv.Official) R.string.tv_official_mv else R.string.tv_matched_mv)
-        Text("MV", Modifier.padding(start = 5.dp).semantics { contentDescription = label }
+        val label = stringResource(when (mv) {
+            TvMv.Official -> R.string.tv_official_mv
+            TvMv.Upload -> R.string.tv_video
+            else -> R.string.tv_matched_mv
+        })
+        Text(if (mv == TvMv.Upload) label else "MV", Modifier.padding(start = 5.dp).semantics { contentDescription = label }
                 .border(1.dp, color.copy(alpha = 0.7f), RoundedCornerShape(3.dp)).padding(horizontal = 3.dp),
                 color = color, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, maxLines = 1)
     }

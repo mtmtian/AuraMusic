@@ -78,7 +78,7 @@ class App : Application(), SingletonImageLoader.Factory {
     override fun onCreate() {
         super.onCreate()
 
-        Timber.plant(Timber.DebugTree())
+        if (!BuildConfig.TV_ACCEPTANCE) Timber.plant(Timber.DebugTree())
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P &&
             Application.getProcessName() == "$packageName:tvpreview"
         ) {

@@ -65,6 +65,7 @@ internal fun Player.seekToTvQueueWindow(uid: Any): Boolean {
     val window = Timeline.Window()
     val index = (0 until timeline.windowCount).firstOrNull { timeline.getWindow(it, window).uid == uid }
         ?: return false
+    com.auramusic.app.utils.TvEvidence.command(com.auramusic.app.utils.TvEvidence.Entry.QUEUE)
     seekToDefaultPosition(index)
     if (currentMediaItemIndex != index) return false
     if (playbackState == Player.STATE_IDLE) prepare()
