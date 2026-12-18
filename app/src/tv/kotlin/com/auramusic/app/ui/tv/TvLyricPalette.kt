@@ -19,20 +19,33 @@ import kotlinx.coroutines.withContext
 
 internal data class TvLyricPalette(val stops: List<Color>, val active: Color)
 
-internal fun tvLyricPalette(background: Color, hue: Float?, saturation: Float, secondHue: Float? = null): TvLyricPalette {
+internal fun tvLyricPalette(
+    background: Color,
+    hue: Float?,
+    saturation: Float,
+    secondHue: Float? = null,
+    secondSaturation: Float? = null,
+): TvLyricPalette {
     val light = background.luminance() > 0.5f
     val ink = if (light) TvFocusInk else TvActiveLyric
-    if (hue == null || saturation < 0.13f) return TvLyricPalette(listOf(background, background), ink)
+    val useSecond = saturation < 0.13f && secondHue != null && (secondSaturation ?: 0f) >= 0.13f
+    val primaryHue = if (useSecond) secondHue else hue
+    val primarySaturation = if (useSecond) secondSaturation ?: 0f else saturation
+    if (primaryHue == null || primarySaturation < 0.13f) {
+        return TvLyricPalette(listOf(background, background), ink)
+    }
 
     // Both ends are bounded, so every lyric can cross the wash without a text shadow.
-    val tint = Color.hsv(hue, saturation.coerceIn(0.52f, 0.78f), 1f)
+    val tint = Color.hsv(primaryHue, primarySaturation.coerceIn(0.52f, 0.78f), 1f)
     val edge = if (light) lerp(background, tint, 0.24f)
-        else Color.hsv(hue, saturation.coerceIn(0.56f, 0.76f), 0.34f)
-    val secondary = Color.hsv(secondHue ?: hue, 0.54f, if (light) 1f else 0.26f)
+        else Color.hsv(primaryHue, primarySaturation.coerceIn(0.56f, 0.76f), 0.34f)
+    val gradientHue = if (useSecond) primaryHue else secondHue ?: primaryHue
+    val gradientSaturation = if (useSecond) primarySaturation else secondSaturation ?: primarySaturation
+    val secondary = Color.hsv(gradientHue, gradientSaturation.coerceIn(0.52f, 0.78f), if (light) 1f else 0.26f)
     val end = lerp(background, secondary, if (light) 0.16f else 0.7f)
     val stops = if (background == Color.Black) listOf(background, background)
         else listOf(edge, lerp(background, edge, 0.44f), end)
-    val candidate = if (light) Color.hsv(hue, 0.88f, 0.33f) else lerp(tint, ink, 0.69f)
+    val candidate = if (light) Color.hsv(primaryHue, 0.88f, 0.33f) else lerp(tint, ink, 0.69f)
     val safe = stops.all {
         val a = candidate.luminance()
         val b = it.luminance()
@@ -55,7 +68,7 @@ internal fun rememberTvLyricPalette(url: String?, background: Color): TvLyricPal
                 val swatches = palette.swatches.sortedByDescending { it.population }
                 val first = swatches.firstOrNull()?.hsl ?: return@withContext null
                 val second = swatches.drop(1).firstOrNull { it.hsl[1] >= 0.13f }?.hsl
-                floatArrayOf(first[0], first[1], second?.get(0) ?: first[0])
+                floatArrayOf(first[0], first[1], second?.get(0) ?: first[0], second?.get(1) ?: first[1])
             }
         } catch (cancel: CancellationException) {
             throw cancel
@@ -63,5 +76,13 @@ internal fun rememberTvLyricPalette(url: String?, background: Color): TvLyricPal
             null
         }
     }
-    remember(background, swatch) { tvLyricPalette(background, swatch?.get(0), swatch?.get(1) ?: 0f, swatch?.get(2)) }
+    remember(background, swatch) {
+        tvLyricPalette(
+            background,
+            swatch?.get(0),
+            swatch?.get(1) ?: 0f,
+            swatch?.get(2),
+            swatch?.get(3),
+        )
+    }
 }

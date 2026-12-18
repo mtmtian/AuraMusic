@@ -33,6 +33,30 @@ class TvLyricPaletteTest {
         assertTrue(tvLyricPalette(Color.Black, 122f, 1f).stops.all { it == Color.Black })
     }
 
+    @Test fun coloredSecondarySwatchLeadsWhenTheDominantSwatchIsGray() {
+        for (background in listOf(TvFocusInk, TvFocusFill)) {
+            val palette = tvLyricPalette(background, 24f, 0.04f, 214f, 0.72f)
+            assertTrue(palette.stops.any { it != background })
+            assertTrue(palette.active != if (background == TvFocusFill) TvFocusInk else TvActiveLyric)
+            for ((start, end) in palette.stops.zipWithNext()) {
+                for (step in 0..20) {
+                    val surface = lerp(start, end, step / 20f)
+                    assertTrue("contrast at $step for $background", ratio(surface, palette.active) >= 5f)
+                }
+            }
+        }
+    }
+
+    @Test fun twoCoversChangeBothBackgroundAndCurrentLine() {
+        for (background in listOf(TvFocusInk, TvFocusFill)) {
+            val blue = tvLyricPalette(background, 214f, 0.72f, 195f)
+            val amber = tvLyricPalette(background, 32f, 0.8f, 15f)
+            assertTrue(blue.stops != amber.stops)
+            assertTrue(blue.active != amber.active)
+            assertTrue(blue.stops.distinct().size > 1 && amber.stops.distinct().size > 1)
+        }
+    }
+
     private fun ratio(a: Color, b: Color): Float {
         val x = a.luminance()
         val y = b.luminance()

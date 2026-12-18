@@ -368,6 +368,9 @@ fun TvPlayerScreen(
     val showVideo = full && videoEnabled && content == TvContent.Video
     val lyricPalette = if (content == TvContent.Lyrics)
         rememberTvLyricPalette(label?.thumbnailUrl, MaterialTheme.colorScheme.background) else null
+    val lyricWash = remember(lyricPalette) {
+        lyricPalette?.let { androidx.compose.ui.graphics.Brush.linearGradient(it.stops) }
+    }
 
     var position by remember(trackKey) { mutableStateOf(0L) }
     var duration by remember(trackKey) { mutableStateOf(0L) }
@@ -596,17 +599,14 @@ fun TvPlayerScreen(
             }
             if (!showVideo) {
                 Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background))
-                if (binding == null) {
-                    TvCanvasBackdrop(
+                when {
+                    lyricWash != null -> Box(Modifier.fillMaxSize().background(lyricWash))
+                    binding == null -> TvCanvasBackdrop(
                         backdropTitle = label?.title.orEmpty(),
                         backdropArtist = label?.artists,
                         imageUrl = label?.thumbnailUrl,
-                        lyricWash = if (full && lyricPalette != null) remember(lyricPalette) {
-                            androidx.compose.ui.graphics.Brush.linearGradient(lyricPalette.stops)
-                        } else null,
                     )
-                } else {
-                    TvCoverWash(label?.thumbnailUrl)
+                    else -> TvCoverWash(label?.thumbnailUrl)
                 }
             }
 

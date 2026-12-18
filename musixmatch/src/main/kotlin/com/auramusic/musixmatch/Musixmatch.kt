@@ -1,5 +1,7 @@
 package com.auramusic.musixmatch
 
+import com.auramusic.lyrics.matchesRecording
+
 import com.auramusic.musixmatch.models.ApiResponse
 import com.auramusic.musixmatch.models.LyricsBody
 import com.auramusic.musixmatch.models.RichSyncBody
@@ -65,7 +67,9 @@ object Musixmatch {
                 "q_track" to title, "q_artist" to artist, "page_size" to "10",
                 "s_track_rating" to "desc", "f_has_lyrics" to "1",
             )).decode<TrackSearchBody>().trackList.map { it.track }
-            val track = tracks.maxByOrNull { score(it, title, artist, album, duration) }
+            val track = tracks
+                .filter { matchesRecording(title, artist, it.name, it.artistName) }
+                .maxByOrNull { score(it, title, artist, album, duration) }
                 ?: error("No lyrics candidate")
 
             if (track.hasRichSync != 0) runCatching {

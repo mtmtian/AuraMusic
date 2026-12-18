@@ -435,6 +435,7 @@ dependencies {
     implementation(project(":auravideo"))
     implementation(project(":kugou"))
     implementation(project(":lrclib"))
+    testImplementation(project(":lyrics-core"))
     implementation(project(":lastfm"))
     implementation(project(":betterlyrics"))
     implementation(project(":musixmatch"))

@@ -24,6 +24,7 @@ rootProject.name = "AuraMusic"
 include(":app")
 include(":desktop")
 include(":innertube-jvm")
+include(":lyrics-core")
 include(":lyrics-jvm")
 include(":timber-jvm")
 include(":previewprobe")

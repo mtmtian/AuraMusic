@@ -23,6 +23,8 @@ kotlin {
 }
 
 dependencies {
+    implementation(project(":lyrics-core"))
+    testImplementation(libs.junit)
     implementation(libs.ktor.client.core)
     implementation(libs.ktor.client.okhttp)
     implementation(libs.ktor.client.cio)

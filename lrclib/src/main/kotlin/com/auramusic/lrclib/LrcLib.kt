@@ -1,8 +1,7 @@
 package com.auramusic.lrclib
 
 import com.auramusic.lrclib.models.Track
-import com.auramusic.lrclib.models.bestMatchingFor
-import com.auramusic.lrclib.models.bestMatchingForRelaxed
+import com.auramusic.lrclib.models.matchingLyrics
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.engine.okhttp.OkHttp
@@ -139,35 +138,43 @@ object LrcLib {
         return results
     }
 
+    internal suspend fun findRecording(
+        title: String,
+        artist: String,
+        duration: Int,
+        album: String?,
+        search: suspend (String?, String?, String?, String?) -> List<Track> = ::queryLyricsWithParams,
+    ): Track? {
+        val name = cleanTitle(title)
+        val performer = cleanArtist(artist)
+        suspend fun lookup(
+            track: String? = null,
+            singer: String? = null,
+            record: String? = null,
+            query: String? = null,
+        ): Track? {
+            currentCoroutineContext().ensureActive()
+            return search(track, singer, record, query).matchingLyrics(name, artist, duration)
+        }
+
+        // Reject a wrong recording before deciding whether to stop searching.
+        if (!album.isNullOrBlank()) lookup(name, performer, album)?.let { return it }
+        return lookup(name, performer)
+            ?: lookup(query = "$performer $name")
+            ?: lookup(track = name)
+            ?: lookup(query = name)
+    }
+
     suspend fun getLyrics(
         title: String,
         artist: String,
         duration: Int,
         album: String? = null,
     ) = runCatching {
-        val tracks = queryLyrics(artist, title, album)
-        val cleanedTitle = cleanTitle(title)
-        val cleanedArtist = cleanArtist(artist)
-
-        val res = when {
-            duration == -1 -> {
-                tracks.bestMatchingFor(duration, cleanedTitle, cleanedArtist)?.let { track ->
-                    track.syncedLyrics ?: track.plainLyrics
-                }?.let(LrcLib::Lyrics)
-            }
-            else -> {
-                // Try with relaxed duration matching (±5 seconds instead of ±2)
-                tracks.bestMatchingForRelaxed(duration)?.let { track ->
-                    track.syncedLyrics ?: track.plainLyrics
-                }?.let(LrcLib::Lyrics)
-            }
-        }
-
-        if (res != null) {
-            return@runCatching res.text
-        } else {
-            throw IllegalStateException("Lyrics unavailable")
-        }
+        val match = findRecording(title, artist, duration, album)
+        match?.syncedLyrics?.takeIf { it.isNotBlank() }
+            ?: match?.plainLyrics?.takeIf { it.isNotBlank() }
+            ?: throw IllegalStateException("Lyrics unavailable")
     }
 
     suspend fun getAllLyrics(

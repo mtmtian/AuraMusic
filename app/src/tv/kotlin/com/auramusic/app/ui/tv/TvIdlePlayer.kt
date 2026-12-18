@@ -1,6 +1,7 @@
 package com.auramusic.app.ui.tv
 
 import android.view.WindowManager
+import androidx.compose.foundation.background
 import com.auramusic.app.ui.screens.findActivityOrNull
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
@@ -93,11 +94,16 @@ internal fun TvQuietSplit(track: MediaMetadata, lyrics: String?, position: Long,
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Box(Modifier.fillMaxSize()) {
             val label = rememberTvTrackLabel(track)
-            TvCoverWash(label.thumbnailUrl)
-            if (lyrics.isNullOrBlank()) TvCenteredArt(label)
-            else TvSplitStage(label, position, duration) {
-                TvLyrics(lyrics, position, Modifier.fillMaxSize(),
-                    activeColor = rememberTvLyricPalette(label.thumbnailUrl, MaterialTheme.colorScheme.background).active)
+            if (lyrics.isNullOrBlank()) {
+                TvCoverWash(label.thumbnailUrl)
+                TvCenteredArt(label)
+            } else {
+                val palette = rememberTvLyricPalette(label.thumbnailUrl, MaterialTheme.colorScheme.background)
+                val wash = remember(palette) { androidx.compose.ui.graphics.Brush.linearGradient(palette.stops) }
+                Box(Modifier.fillMaxSize().background(wash))
+                TvSplitStage(label, position, duration) {
+                    TvLyrics(lyrics, position, Modifier.fillMaxSize(), activeColor = palette.active)
+                }
             }
         }
     }
