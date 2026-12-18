@@ -13,6 +13,7 @@ kotlin {
     jvmToolchain(21)
 
     sourceSets["main"].kotlin.srcDirs(
+        "../lyrics-core/src/main/kotlin",
         "../lrclib/src/main/kotlin",
         "../betterlyrics/src/main/kotlin",
         "../simpmusic/src/main/kotlin",

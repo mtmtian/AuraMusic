@@ -23,7 +23,7 @@ kotlin {
 }
 
 dependencies {
-    implementation(project(":lrclib"))
+    implementation(project(":lyrics-core"))
     implementation(libs.ktor.client.core)
     implementation(libs.ktor.client.okhttp)
     implementation(libs.ktor.client.content.negotiation)

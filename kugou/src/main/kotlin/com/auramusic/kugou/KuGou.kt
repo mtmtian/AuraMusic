@@ -1,6 +1,6 @@
 package com.auramusic.kugou
 
-import com.auramusic.lrclib.models.matchesRecording
+import com.auramusic.lyrics.matchesRecording
 
 import com.auramusic.kugou.models.DownloadLyricsResponse
 import com.auramusic.kugou.models.Keyword
@@ -64,7 +64,7 @@ object KuGou {
     suspend fun getLyrics(title: String, artist: String, duration: Int, album: String? = null): Result<String> =
         runCatching {
             val keyword = generateKeyword(title, artist, album)
-            getLyricsCandidate(keyword, duration)?.let { candidate ->
+            getLyricsCandidate(keyword, duration, title, artist)?.let { candidate ->
                 Base64.Default.decode(downloadLyrics(candidate.id, candidate.accesskey).content).decodeToString()
                     .normalize()
             } ?: throw IllegalStateException("No lyrics candidate")
@@ -89,10 +89,10 @@ object KuGou {
     }
 
     suspend fun getLyricsCandidate(
-        keyword: Keyword, duration: Int
+        keyword: Keyword, duration: Int, title: String = keyword.title, artist: String = keyword.artist,
     ): SearchLyricsResponse.Candidate? {
         fun SearchLyricsResponse.Candidate.matches() =
-            matchesRecording(keyword.title, keyword.artist, song, singer) &&
+            matchesRecording(title, artist, song, singer) &&
                 (duration <= 0 || abs(this.duration - duration * 1000L) <= DURATION_TOLERANCE * 1000L)
 
         searchSongs(keyword).data.info.forEach { song ->

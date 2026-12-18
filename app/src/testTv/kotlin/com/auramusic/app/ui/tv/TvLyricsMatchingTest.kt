@@ -5,7 +5,7 @@ import com.auramusic.app.lyrics.selectedLyricsId
 import com.auramusic.app.models.MediaMetadata
 import com.auramusic.lrclib.models.Track
 import com.auramusic.lrclib.models.matchingLyrics
-import com.auramusic.lrclib.models.matchesRecording
+import com.auramusic.lyrics.matchesRecording
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -39,6 +39,13 @@ class TvLyricsMatchingTest {
             assertNull(listOf(unrelated).matchingLyrics("TOGETHER", "乙", duration))
             assertEquals(expected, listOf(unrelated, expected).matchingLyrics("TOGETHER", "乙", duration))
         }
+    }
+
+    @Test fun lineTimingSurvivesWithoutWordTimestamps() {
+        val ttml = """<tt><body><div><p begin="00:00:12.500">one</p><p begin="00:00:20.000">two</p></div></body></tt>"""
+        val lyrics = com.auramusic.rush.RushLyrics.parseTimedLyrics(ttml)
+        assertFalse(lyrics.hasWordSync)
+        assertEquals(listOf("[00:12.50]one", "[00:20.00]two"), lyrics.lrc.trim().lines())
     }
 
     @Test fun preferTimedOnlyWithinTheValidatedWindow() {

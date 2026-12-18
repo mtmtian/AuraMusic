@@ -138,14 +138,40 @@ object LrcLib {
         return results
     }
 
+    internal suspend fun findRecording(
+        title: String,
+        artist: String,
+        duration: Int,
+        album: String?,
+        search: suspend (String?, String?, String?, String?) -> List<Track> = ::queryLyricsWithParams,
+    ): Track? {
+        val name = cleanTitle(title)
+        val performer = cleanArtist(artist)
+        suspend fun lookup(
+            track: String? = null,
+            singer: String? = null,
+            record: String? = null,
+            query: String? = null,
+        ): Track? {
+            currentCoroutineContext().ensureActive()
+            return search(track, singer, record, query).matchingLyrics(name, artist, duration)
+        }
+
+        // Reject a wrong recording before deciding whether to stop searching.
+        if (!album.isNullOrBlank()) lookup(name, performer, album)?.let { return it }
+        return lookup(name, performer)
+            ?: lookup(query = "$performer $name")
+            ?: lookup(track = name)
+            ?: lookup(query = name)
+    }
+
     suspend fun getLyrics(
         title: String,
         artist: String,
         duration: Int,
         album: String? = null,
     ) = runCatching {
-        val tracks = queryLyrics(artist, title, album)
-        val match = tracks.matchingLyrics(cleanTitle(title), artist, duration)
+        val match = findRecording(title, artist, duration, album)
         match?.syncedLyrics?.takeIf { it.isNotBlank() }
             ?: match?.plainLyrics?.takeIf { it.isNotBlank() }
             ?: throw IllegalStateException("Lyrics unavailable")

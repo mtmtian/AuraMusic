@@ -1,6 +1,6 @@
 package com.auramusic.paxsenix
 
-import com.auramusic.lrclib.models.matchesRecording
+import com.auramusic.lyrics.matchesRecording
 
 import com.auramusic.paxsenix.models.AppleMusicSearchResponse
 import com.auramusic.paxsenix.models.LyricsResponse

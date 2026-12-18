@@ -1,6 +1,6 @@
 package com.auramusic.musixmatch
 
-import com.auramusic.lrclib.models.matchesRecording
+import com.auramusic.lyrics.matchesRecording
 
 import com.auramusic.musixmatch.models.ApiResponse
 import com.auramusic.musixmatch.models.LyricsBody
