@@ -5,8 +5,8 @@
 
 package com.auramusic.app.ui.tv
 
-import com.auramusic.app.tv.loadTvAlbum
 import com.auramusic.app.tv.needsTvAlbum
+import com.auramusic.app.tv.requestTvAlbum
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -101,9 +101,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.launch
 import com.auramusic.app.extensions.toMediaItem
 import com.auramusic.app.playback.PlayerConnection
@@ -192,15 +190,9 @@ fun TvAlbumDetailScreen(
             title = entity?.title ?: "Album", artists = null, thumbnail = entity?.thumbnailUrl.orEmpty(),
         )
         try {
-            val result = withTimeoutOrNull(25_000) {
-                while (!session.ready()) delay(50)
-                val signed = fromLibrary && session.authenticated(TvFeed.Albums)
-                withContext(Dispatchers.IO) {
-                    loadTvAlbum(selected) { id, token ->
-                        check(session.ready())
-                        YouTube.tvBrowse(id, token, signed).also { check(session.ready()) }
-                    }
-                }
+            val signed = fromLibrary && session.authenticated(TvFeed.Albums)
+            val result = requestTvAlbum(selected, signed, session::ready) { id, token, withLogin ->
+                YouTube.tvBrowse(id, token, withLogin)
             }
             page = result
             albumFailed = result == null
