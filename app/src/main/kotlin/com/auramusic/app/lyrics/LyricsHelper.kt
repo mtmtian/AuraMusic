@@ -17,6 +17,8 @@ import com.auramusic.app.models.MediaMetadata
 import com.auramusic.app.utils.NetworkConnectivityObserver
 import com.auramusic.app.utils.dataStore
 import com.auramusic.app.utils.reportException
+import com.auramusic.innertube.YouTube
+import com.auramusic.innertube.models.WatchEndpoint
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -32,6 +34,20 @@ import javax.inject.Inject
 private const val MAX_LYRICS_FETCH_MS = 25_000L
 private const val PER_PROVIDER_TIMEOUT_MS = 8_000L
 private const val PROVIDER_NONE = "Unknown"
+
+internal fun MediaMetadata.lyricsDurationSeconds(): Int = duration.takeIf { it > 0 } ?: -1
+
+internal fun selectedLyricsId(requested: String, selected: String?): Boolean =
+    requested.isNotBlank() && requested == selected
+
+private suspend fun youtubeLyrics(videoId: String): LyricsWithProvider? {
+    val next = YouTube.next(WatchEndpoint(videoId = videoId)).getOrNull() ?: return null
+    val selected = next.items.getOrNull(next.currentIndex ?: 0)?.id
+    if (!selectedLyricsId(videoId, selected)) return null
+    val endpoint = next.lyricsEndpoint ?: return null
+    val lyrics = YouTube.lyrics(endpoint).getOrNull()?.takeIf { it.isNotBlank() } ?: return null
+    return LyricsWithProvider(lyrics, "YouTube Music")
+}
 
 class LyricsHelper
 @Inject
@@ -81,7 +97,8 @@ constructor(
 
         val cleanedTitle = LyricsUtils.cleanTitleForSearch(mediaMetadata.title)
         val artistString = mediaMetadata.artists.joinToString { it.name }
-        val durationSeconds = if (mediaMetadata.duration > 0) mediaMetadata.duration / 1000 else mediaMetadata.duration
+        // SongItem.parseTime and Song.duration are already in seconds.
+        val durationSeconds = mediaMetadata.lyricsDurationSeconds()
         val enabledProviders = orderedProviders.filter { it.isEnabled(context) }
 
         Timber.tag(TAG).d("Searching lyrics for: '$cleanedTitle' by '$artistString'")
@@ -89,7 +106,7 @@ constructor(
 
         var plainFallback: LyricsWithProvider? = null
         val result = withTimeoutOrNull(MAX_LYRICS_FETCH_MS) {
-            for (provider in enabledProviders) {
+            for ((index, provider) in enabledProviders.withIndex()) {
                 Timber.tag(TAG).d("Trying provider: ${provider.name}")
                 val providerResult = try {
                     withTimeoutOrNull(PER_PROVIDER_TIMEOUT_MS) {
@@ -124,6 +141,13 @@ constructor(
                 } else {
                     val errorMsg = providerResult?.exceptionOrNull()?.message ?: "timeout or no result"
                     Timber.tag(TAG).w("${provider.name} failed: $errorMsg")
+                }
+                // Reserve a video-bound fallback inside the existing deadline. Later
+                // providers can still supply a verified, synchronized recording.
+                if (preferSynced && index == 0 && plainFallback == null) {
+                    plainFallback = withTimeoutOrNull(PER_PROVIDER_TIMEOUT_MS) {
+                        youtubeLyrics(mediaMetadata.id)
+                    }
                 }
             }
             if (plainFallback == null) Timber.tag(TAG).w("All providers failed for '${mediaMetadata.title}'")

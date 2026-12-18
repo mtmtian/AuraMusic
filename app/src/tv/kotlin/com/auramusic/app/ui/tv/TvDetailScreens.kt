@@ -535,7 +535,6 @@ fun TvCanvasBackdrop(
      * everywhere but over media.
      */
     scrimColor: Color? = null,
-    lyricWash: androidx.compose.ui.graphics.Brush? = null,
 ) {
     val (auraCanvasEnabled, _) = rememberPreference(AuraCanvasEnabledKey, defaultValue = false)
     if (auraCanvasEnabled && (!imageUrl.isNullOrBlank() || !backdropTitle.isNullOrBlank() || !backdropArtist.isNullOrBlank())) {
@@ -551,11 +550,8 @@ fun TvCanvasBackdrop(
                 modifier = Modifier.fillMaxSize(),
             )
             val behind = scrimColor ?: MaterialTheme.colorScheme.background
-            if (lyricWash != null) Box(Modifier.fillMaxSize().background(lyricWash, alpha = 0.94f))
-            else Box(Modifier.fillMaxSize().background(behind.copy(alpha = 0.82f)))
+            Box(Modifier.fillMaxSize().background(behind.copy(alpha = 0.82f)))
         }
-    } else if (lyricWash != null) {
-        Box(modifier.fillMaxSize().background(lyricWash))
     } else TvCoverWash(imageUrl, modifier)
 }
 

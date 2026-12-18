@@ -1,8 +1,7 @@
 package com.auramusic.lrclib
 
 import com.auramusic.lrclib.models.Track
-import com.auramusic.lrclib.models.bestMatchingFor
-import com.auramusic.lrclib.models.bestMatchingForRelaxed
+import com.auramusic.lrclib.models.matchingLyrics
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.engine.okhttp.OkHttp
@@ -146,28 +145,10 @@ object LrcLib {
         album: String? = null,
     ) = runCatching {
         val tracks = queryLyrics(artist, title, album)
-        val cleanedTitle = cleanTitle(title)
-        val cleanedArtist = cleanArtist(artist)
-
-        val res = when {
-            duration == -1 -> {
-                tracks.bestMatchingFor(duration, cleanedTitle, cleanedArtist)?.let { track ->
-                    track.syncedLyrics ?: track.plainLyrics
-                }?.let(LrcLib::Lyrics)
-            }
-            else -> {
-                // Try with relaxed duration matching (±5 seconds instead of ±2)
-                tracks.bestMatchingForRelaxed(duration)?.let { track ->
-                    track.syncedLyrics ?: track.plainLyrics
-                }?.let(LrcLib::Lyrics)
-            }
-        }
-
-        if (res != null) {
-            return@runCatching res.text
-        } else {
-            throw IllegalStateException("Lyrics unavailable")
-        }
+        val match = tracks.matchingLyrics(cleanTitle(title), artist, duration)
+        match?.syncedLyrics?.takeIf { it.isNotBlank() }
+            ?: match?.plainLyrics?.takeIf { it.isNotBlank() }
+            ?: throw IllegalStateException("Lyrics unavailable")
     }
 
     suspend fun getAllLyrics(

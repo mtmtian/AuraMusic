@@ -81,8 +81,8 @@ object SimpMusicLyrics {
         videoId: String,
         duration: Int = 0,
     ): Result<String> = runCatching {
-        val tracks = getLyricsByVideoId(videoId)
-        
+        val tracks = getLyricsByVideoId(videoId).filter { it.videoId == videoId }
+
         if (tracks.isEmpty()) {
             throw IllegalStateException("Lyrics unavailable")
         }

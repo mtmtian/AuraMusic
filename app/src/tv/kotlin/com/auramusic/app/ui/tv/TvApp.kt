@@ -2298,7 +2298,7 @@ private data class TvSettingEntry(
                 subtitle = when (darkMode) {
                     DarkMode.ON -> "Always dark"
                     DarkMode.OFF -> "Always light"
-                    DarkMode.AUTO -> "Follow system"
+                    DarkMode.AUTO -> "System night mode or local 22:00–05:00"
                 },
                 onClick = {
                     val newMode = when (darkMode) {

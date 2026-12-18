@@ -18,6 +18,7 @@ import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.time.LocalTime
 
 @RunWith(AndroidJUnit4::class)
 class TvDaylightInstrumentedTest {
@@ -33,7 +34,7 @@ class TvDaylightInstrumentedTest {
                             (if (request.second) Configuration.UI_MODE_NIGHT_YES else Configuration.UI_MODE_NIGHT_NO)
                     }
                     CompositionLocalProvider(LocalConfiguration provides config) {
-                        val dark = tvDarkTheme(request.first)
+                        val dark = tvDarkTheme(request.first, LocalTime.NOON.let(::isTvNightTime))
                         TvProjectorTheme(dark, false, DefaultThemeColor, 1f) {
                             val canvas = MaterialTheme.colorScheme.background
                             val fill = tvFocusSurface
@@ -58,6 +59,11 @@ class TvDaylightInstrumentedTest {
                     assertEquals(mode == DarkMode.ON || (mode == DarkMode.AUTO && night), result?.second)
                 }
             }
+
+            assertEquals(false, isTvNightTime(LocalTime.of(21, 59)))
+            assertEquals(true, isTvNightTime(LocalTime.of(22, 0)))
+            assertEquals(true, isTvNightTime(LocalTime.of(4, 59)))
+            assertEquals(false, isTvNightTime(LocalTime.of(5, 0)))
         }
     }
 }

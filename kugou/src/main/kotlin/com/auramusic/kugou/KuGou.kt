@@ -1,5 +1,7 @@
 package com.auramusic.kugou
 
+import com.auramusic.lrclib.models.matchesRecording
+
 import com.auramusic.kugou.models.DownloadLyricsResponse
 import com.auramusic.kugou.models.Keyword
 import com.auramusic.kugou.models.SearchLyricsResponse
@@ -89,13 +91,17 @@ object KuGou {
     suspend fun getLyricsCandidate(
         keyword: Keyword, duration: Int
     ): SearchLyricsResponse.Candidate? {
+        fun SearchLyricsResponse.Candidate.matches() =
+            matchesRecording(keyword.title, keyword.artist, song, singer) &&
+                (duration <= 0 || abs(this.duration - duration * 1000L) <= DURATION_TOLERANCE * 1000L)
+
         searchSongs(keyword).data.info.forEach { song ->
-            if (duration == -1 || abs(song.duration - duration) <= DURATION_TOLERANCE) { // if duration == -1, we don't care duration
-                val candidate = searchLyricsByHash(song.hash).candidates.firstOrNull()
+            if (duration <= 0 || abs(song.duration - duration) <= DURATION_TOLERANCE) {
+                val candidate = searchLyricsByHash(song.hash).candidates.firstOrNull { it.matches() }
                 if (candidate != null) return candidate
             }
         }
-        return searchLyricsByKeyword(keyword, duration).candidates.firstOrNull()
+        return searchLyricsByKeyword(keyword, duration).candidates.firstOrNull { it.matches() }
     }
 
     suspend fun searchSongs(keyword: Keyword) =

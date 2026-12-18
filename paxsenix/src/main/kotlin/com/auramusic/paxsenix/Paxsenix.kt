@@ -1,5 +1,7 @@
 package com.auramusic.paxsenix
 
+import com.auramusic.lrclib.models.matchesRecording
+
 import com.auramusic.paxsenix.models.AppleMusicSearchResponse
 import com.auramusic.paxsenix.models.LyricsResponse
 import com.auramusic.paxsenix.models.SearchResult
@@ -105,18 +107,18 @@ object Paxsenix {
             if (!album.isNullOrBlank()) add("$cleanedTitle $cleanedArtist $album")
         }
 
-        var allResults: List<Pair<SearchResult, Double>> = emptyList()
+        var allResults: List<SearchResult> = emptyList()
         for (query in queries) {
             if (allResults.isEmpty()) {
                 val results = search(query)
-                if (results.isNotEmpty()) allResults = scoreAndFilter(results, title, artist, duration)
+                if (results.isNotEmpty()) allResults = matchingTracks(results, title, artist, duration)
             }
         }
         if (allResults.isEmpty()) throw IllegalStateException("No tracks found on Paxsenix")
 
         var bestLyrics: String? = null
         var bestQuality = 0
-        for ((result, _) in allResults.take(10)) {
+        for (result in allResults) {
             val lrc = fetchLyricsForTrack(result.id).getOrNull() ?: continue
             if (lrc.isEmpty()) continue
             val quality = getQuality(lrc)
@@ -171,35 +173,14 @@ object Paxsenix {
         } ?: emptyList()
     }
 
-    private fun scoreAndFilter(results: List<SearchResult>, title: String, artist: String, duration: Int): List<Pair<SearchResult, Double>> {
-        val durationMs = duration * 1000
-        val cleanupRegex = Regex("""\s*\(.*?\)|\s*\[.*?\]""")
-        val cleanedTitle = title.replace(cleanupRegex, "").lowercase().trim()
-        val cleanedArtist = cleanArtist(artist).lowercase()
-
-        return results.map { result ->
-            var score = 0.0
-            result.duration?.let { d ->
-                val diff = abs(d - durationMs)
-                when {
-                    diff <= 2000 -> score += 100
-                    diff <= 5000 -> score += 50
-                    diff <= 10000 -> score += 10
-                    else -> score -= 50
-                }
+    private fun matchingTracks(results: List<SearchResult>, title: String, artist: String, duration: Int): List<SearchResult> {
+        return results.asSequence()
+            .filter { matchesRecording(title, artist, it.displayName, it.artistName) }
+            .sortedBy { result ->
+                result.duration?.takeIf { duration > 0 }?.let { abs(it.toLong() - duration) } ?: Long.MAX_VALUE
             }
-            val resultTitle = result.trackName.replace(cleanupRegex, "").lowercase().trim()
-            when {
-                resultTitle == cleanedTitle -> score += 80
-                resultTitle.contains(cleanedTitle) || cleanedTitle.contains(resultTitle) -> score += 40
-            }
-            val resultArtist = result.artistName.lowercase()
-            when {
-                resultArtist.contains(cleanedArtist) -> score += 50
-                else -> { val words = cleanedArtist.split(Regex("\\s+")).filter { it.length > 2 }; if (words.any { resultArtist.contains(it) }) score += 25 }
-            }
-            result to score
-        }.sortedByDescending { it.second }.filter { it.second > 0 }.take(10)
+            .take(10)
+            .toList()
     }
 
     private suspend fun fetchLyricsForTrack(id: String): Result<String> = runCatching {

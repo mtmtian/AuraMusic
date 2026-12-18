@@ -5,6 +5,9 @@
 
 package com.auramusic.app.ui.tv
 
+import android.content.BroadcastReceiver
+import android.content.Intent
+import android.content.IntentFilter
 import android.os.Build
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -15,15 +18,22 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -43,12 +53,58 @@ import com.auramusic.app.ui.theme.extractThemeColor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import java.time.LocalTime
 
-@Composable
-internal fun tvDarkTheme(mode: DarkMode): Boolean = when (mode) {
-    DarkMode.AUTO -> isSystemInDarkTheme()
+private val tvNightStart = LocalTime.of(22, 0)
+private val tvNightEnd = LocalTime.of(5, 0)
+
+internal fun isTvNightTime(time: LocalTime): Boolean = time >= tvNightStart || time < tvNightEnd
+
+internal fun tvDarkTheme(mode: DarkMode, systemNight: Boolean, localNight: Boolean): Boolean = when (mode) {
+    DarkMode.AUTO -> systemNight || localNight
     DarkMode.ON -> true
     DarkMode.OFF -> false
+}
+
+@Composable
+internal fun tvDarkTheme(mode: DarkMode, localNight: Boolean? = null): Boolean {
+    val systemNight = isSystemInDarkTheme()
+    var observedLocalNight by remember { mutableStateOf(isTvNightTime(LocalTime.now())) }
+
+    if (mode == DarkMode.AUTO && localNight == null) {
+        val context = LocalContext.current
+        val lifecycleOwner = LocalLifecycleOwner.current
+        DisposableEffect(context, lifecycleOwner) {
+            fun refreshLocalNight() {
+                observedLocalNight = isTvNightTime(LocalTime.now())
+            }
+
+            val receiver = object : BroadcastReceiver() {
+                override fun onReceive(context: android.content.Context?, intent: Intent?) {
+                    refreshLocalNight()
+                }
+            }
+            val filter = IntentFilter().apply {
+                addAction(Intent.ACTION_TIME_TICK)
+                addAction(Intent.ACTION_TIME_CHANGED)
+                addAction(Intent.ACTION_TIMEZONE_CHANGED)
+                addAction(Intent.ACTION_DATE_CHANGED)
+            }
+            ContextCompat.registerReceiver(context, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+            val observer = LifecycleEventObserver { _, event ->
+                if (event == Lifecycle.Event.ON_RESUME) refreshLocalNight()
+            }
+            lifecycleOwner.lifecycle.addObserver(observer)
+            refreshLocalNight()
+
+            onDispose {
+                lifecycleOwner.lifecycle.removeObserver(observer)
+                context.unregisterReceiver(receiver)
+            }
+        }
+    }
+
+    return tvDarkTheme(mode, systemNight, localNight ?: observedLocalNight)
 }
 
 internal object TvSpacing {
