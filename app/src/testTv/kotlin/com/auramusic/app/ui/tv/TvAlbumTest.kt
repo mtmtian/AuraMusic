@@ -2,6 +2,8 @@ package com.auramusic.app.ui.tv
 
 import com.auramusic.app.tv.loadTvAlbum
 import com.auramusic.app.tv.needsTvAlbum
+import com.auramusic.app.tv.requestTvAlbum
+import com.auramusic.app.tv.TvAlbumIdentityChangedException
 
 import com.auramusic.innertube.models.AlbumItem
 import kotlinx.coroutines.CancellationException
@@ -83,6 +85,112 @@ class TvAlbumTest {
         val ex = runCatching { loadTvAlbum(card) { _, _ -> calls++; throw CancellationException() } }.exceptionOrNull()
         assertTrue(ex is CancellationException)
         assertEquals(1, calls)
+    }
+
+    @Test fun publicAlbumRequestsIgnoreSessionReadinessAcrossDetailFallbackAndContinuation() = runBlocking {
+        val calls = mutableListOf<Triple<String, String?, Boolean>>()
+        var readyCalls = 0
+        val album = requestTvAlbum(card, signed = false, ready = {
+            readyCalls++
+            error("public album requests must not wait for account readiness")
+        }) { id, token, signed ->
+            calls += Triple(id, token, signed)
+            when {
+                id == card.browseId -> json("{}")
+                token == null -> page(row("one") + "," + marker)
+                else -> json("""{"onResponseReceivedActions":[{"appendContinuationItemsAction":{"continuationItems":[${row("two")}]}}]}""")
+            }
+        }
+
+        assertEquals(0, readyCalls)
+        assertEquals(
+            listOf(
+                Triple(card.browseId, null, false),
+                Triple("VL" + card.playlistId, null, false),
+                Triple("VL" + card.playlistId, "next", false),
+            ),
+            calls,
+        )
+        assertEquals(listOf("one", "two"), album?.songs?.map { it.id })
+    }
+
+    @Test fun signedLibraryAlbumRequestsCheckReadinessAroundEveryPage() = runBlocking {
+        val calls = mutableListOf<Triple<String, String?, Boolean>>()
+        var readyCalls = 0
+        val album = requestTvAlbum(card, signed = true, ready = {
+            readyCalls++
+            true
+        }) { id, token, signed ->
+            calls += Triple(id, token, signed)
+            when {
+                id == card.browseId -> json("{}")
+                token == null -> page(row("one") + "," + marker)
+                else -> json("""{"onResponseReceivedActions":[{"appendContinuationItemsAction":{"continuationItems":[${row("two")}]}}]}""")
+            }
+        }
+
+        assertTrue(readyCalls >= 7)
+        assertEquals(
+            listOf(
+                Triple(card.browseId, null, true),
+                Triple("VL" + card.playlistId, null, true),
+                Triple("VL" + card.playlistId, "next", true),
+            ),
+            calls,
+        )
+        assertEquals(listOf("one", "two"), album?.songs?.map { it.id })
+    }
+
+    @Test fun signedLibraryWaitsForInitialSessionReadinessThenRequests() = runBlocking {
+        val events = mutableListOf<String>()
+        var readyCalls = 0
+        val album = requestTvAlbum(card, signed = true, ready = {
+            readyCalls++
+            events += if (readyCalls == 1) "not-ready" else "ready"
+            readyCalls > 1
+        }) { id, token, signed ->
+            events += "request:$id"
+            assertTrue(signed)
+            when {
+                id == card.browseId -> json("{}")
+                token == null -> page(row("one"))
+                else -> error("unexpected continuation")
+            }
+        }
+
+        assertEquals("not-ready", events.first())
+        assertTrue(events.indexOfFirst { it.startsWith("request:") } > events.indexOf("ready"))
+        assertEquals(listOf("one"), album?.songs?.map { it.id })
+    }
+
+    @Test fun accountSwitchRejectsDetailAndDoesNotStartVlFallback() = runBlocking {
+        val calls = mutableListOf<Triple<String, String?, Boolean>>()
+        var sessionReady = true
+        val error = runCatching {
+            requestTvAlbum(card, signed = true, ready = {
+                sessionReady
+            }) { id, token, signed ->
+                calls += Triple(id, token, signed)
+                sessionReady = false
+                json("{}")
+            }
+        }.exceptionOrNull()
+
+        assertTrue(error is TvAlbumIdentityChangedException)
+        assertEquals(listOf(Triple(card.browseId, null, true)), calls)
+    }
+
+    @Test fun requestCancellationPropagatesWithoutStartingAnotherPage() = runBlocking {
+        val calls = mutableListOf<Triple<String, String?, Boolean>>()
+        val error = runCatching {
+            requestTvAlbum(card, signed = true, ready = { true }) { id, token, signed ->
+                calls += Triple(id, token, signed)
+                throw CancellationException()
+            }
+        }.exceptionOrNull()
+
+        assertTrue(error is CancellationException)
+        assertEquals(listOf(Triple(card.browseId, null, true)), calls)
     }
 
     @Test fun localOnlyNeverFetchesAndPartialCacheDoesNotHideRelease() {

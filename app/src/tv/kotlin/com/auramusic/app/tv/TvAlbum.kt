@@ -4,10 +4,16 @@ import com.auramusic.innertube.models.*
 import com.auramusic.innertube.pages.AlbumPage
 import com.auramusic.innertube.pages.PageHelper
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.*
 
 private val albumJson = Json { ignoreUnknownKeys = true; explicitNulls = false }
 private val albumList = Regex("OLAK5uy[A-Za-z0-9_-]+")
+internal class TvAlbumIdentityChangedException : Exception()
+
 private fun String?.releaseList() = this?.removePrefix("VL")?.takeIf(albumList::matches)
 
 private fun JsonElement?.child(key: String) = (this as? JsonObject)?.get(key)
@@ -91,6 +97,8 @@ internal suspend fun loadTvAlbum(
         browse(card.browseId, null)
     } catch (cancel: CancellationException) {
         throw cancel
+    } catch (changed: TvAlbumIdentityChangedException) {
+        throw changed
     } catch (error: Exception) {
         if (card.playlistId.releaseList() == null) throw error
         JsonObject(emptyMap())
@@ -116,4 +124,21 @@ internal suspend fun loadTvAlbum(
     }
     check(songs.isNotEmpty())
     return AlbumPage(album, songs, emptyList())
+}
+
+internal suspend fun requestTvAlbum(
+    card: AlbumItem,
+    signed: Boolean,
+    ready: () -> Boolean,
+    browse: suspend (String, String?, Boolean) -> JsonObject,
+): AlbumPage? = withTimeoutOrNull(25_000L) {
+    if (signed) while (!ready()) delay(50)
+    withContext(Dispatchers.IO) {
+        loadTvAlbum(card) { id, token ->
+            if (signed && !ready()) throw TvAlbumIdentityChangedException()
+            browse(id, token, signed).also {
+                if (signed && !ready()) throw TvAlbumIdentityChangedException()
+            }
+        }
+    }
 }
